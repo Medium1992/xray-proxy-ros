@@ -2,8 +2,8 @@
 # regen-patches.sh <xray-git-dir> <upstream-ref>
 #
 # Rewrites every series in patches/ as one patch taken from upstream-ref.
-# The series are applied in the order Dockerfile-release applies them, the
-# REALITY and uTLS module copies included, and each series is then written
+# The series are applied in the order apply-patches.sh applies them, the
+# uTLS module copy included, and each series is then written
 # out as the one diff it makes to the tree it is applied to. A change to a
 # series is made on such a tree and written out the same way, so the
 # patches never pile up on earlier ones.
@@ -29,9 +29,8 @@ module_copy() {
   go mod edit -replace "$1=./third_party/$2"
 }
 
-for series in xhttp-flow xhttp-mux reality utls sniff close connect browser; do
+for series in utls sniff close connect; do
   case $series in
-    reality) module_copy github.com/xtls/reality reality ;;
     utls) module_copy github.com/refraction-networking/utls utls ;;
   esac
   commit "base of $series"
@@ -44,14 +43,14 @@ for series in xhttp-flow xhttp-mux reality utls sniff close connect browser; do
   out=$work/$series.patch
   {
     echo "patches/$series as one diff on XTLS/Xray-core $upstream ($(git rev-parse --short "$upstream"))"
-    echo "after the series before it in Dockerfile-release. Written by regen-patches.sh."
+    echo "after the series before it in apply-patches.sh. Written by regen-patches.sh."
     echo
     git diff --binary HEAD
   } > "$out"
   commit "$series"
 done
 
-for series in xhttp-flow xhttp-mux reality utls sniff close connect browser; do
+for series in utls sniff close connect; do
   rm "$here/patches/$series"/*.patch
   cp "$work/$series.patch" "$here/patches/$series/0001-$series.patch"
 done

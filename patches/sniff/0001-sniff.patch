@@ -1,5 +1,5 @@
-patches/sniff as one diff on XTLS/Xray-core v26.11.9 (676eaf66)
-after the series before it in Dockerfile-release. Written by regen-patches.sh.
+patches/sniff as one diff on XTLS/Xray-core 919d0ae8 (919d0ae8)
+after the series before it in apply-patches.sh. Written by regen-patches.sh.
 
 diff --git a/app/dispatcher/bittorrent_block_process_test.go b/app/dispatcher/bittorrent_block_process_test.go
 new file mode 100644
@@ -616,7 +616,7 @@ index 00000000..23f147d6
 +	return port
 +}
 diff --git a/app/dispatcher/default.go b/app/dispatcher/default.go
-index cae97351..34b1d21d 100644
+index 1a6e28dd..b47998eb 100644
 --- a/app/dispatcher/default.go
 +++ b/app/dispatcher/default.go
 @@ -24,7 +24,12 @@ import (
@@ -631,9 +631,9 @@ index cae97351..34b1d21d 100644
 +	errSniffingPastView = errors.New("sniffing needs more data than the cache shows")
 +)
  
- type cachedReader struct {
- 	sync.Mutex
-@@ -49,6 +54,37 @@ func (r *cachedReader) Cache(b *buf.Buffer, deadline time.Duration) error {
+ // Native readers own attempted-input accounting, timeout and interruption.
+ type nativeReader interface {
+@@ -56,6 +61,37 @@ func (r *cachedReader) Cache(b *buf.Buffer, deadline time.Duration) error {
  	return nil
  }
  
@@ -671,7 +671,7 @@ index cae97351..34b1d21d 100644
  func (r *cachedReader) readInternal() buf.MultiBuffer {
  	r.Lock()
  	defer r.Unlock()
-@@ -376,11 +412,14 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
+@@ -384,11 +420,14 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
  }
  
  func sniffer(ctx context.Context, cReader *cachedReader, metadataOnly bool, network net.Network) (SniffResult, error) {
@@ -688,7 +688,7 @@ index cae97351..34b1d21d 100644
  	metaresult, metadataErr := sniffer.SniffMetadata(ctx)
  
  	if metadataOnly {
-@@ -404,12 +443,20 @@ func sniffer(ctx context.Context, cReader *cachedReader, metadataOnly bool, netw
+@@ -412,12 +451,20 @@ func sniffer(ctx context.Context, cReader *cachedReader, metadataOnly bool, netw
  				cacheDeadline -= cachingTimeElapsed
  
  				if !payload.IsEmpty() {

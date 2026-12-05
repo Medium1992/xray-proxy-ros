@@ -452,7 +452,6 @@ parse() {
     REALITY_PASSWORD=""
     REALITY_SPIDER_X=""
     REALITY_MLDSA65_VERIFY=""
-    REALITY_BROWSER=""
     REALITY_USED=false
 
 
@@ -564,7 +563,6 @@ parse() {
         REALITY_SHORT_ID="$(printf '%s' "$JSON" | jq -r '.sid // empty' 2>/dev/null || true)"
         REALITY_SPIDER_X="$(printf '%s' "$JSON" | jq -r '.spx // empty' 2>/dev/null || true)"
         REALITY_MLDSA65_VERIFY="$(printf '%s' "$JSON" | jq -r '.pqv // .mldsa65Verify // empty' 2>/dev/null || true)"
-        REALITY_BROWSER="$(printf '%s' "$JSON" | jq -r '.browser // empty' 2>/dev/null || true)"
 
         VMESS_MODE="$(printf '%s' "$JSON" | jq -r '.mode // empty' 2>/dev/null || true)"
         VMESS_EXTRA="$(printf '%s' "$JSON" | jq -c '.extra // empty' 2>/dev/null || true)"
@@ -938,9 +936,6 @@ parse() {
                 REALITY_MLDSA65_VERIFY="$(urldecode "$val")"
                 REALITY_USED=true
                 ;;
-            browser)
-                REALITY_BROWSER="$(urldecode "$val")"
-                ;;
             fragment)
                 DECODED_FRAGMENT="$(urldecode "$val")"
                 append_fragment_finalmask "$DECODED_FRAGMENT"
@@ -1040,6 +1035,9 @@ parse() {
     [ -z "$MUX_ENABLED" ] && MUX_ENABLED=false
     MUX_CONCURRENCY="$(int_or_default "$MUX_CONCURRENCY" 8)"
     MUX_XUDPCONCURRENCY="$(int_or_default "$MUX_XUDPCONCURRENCY" "$MUX_CONCURRENCY")"
+    if [ "$MUX_ENABLED" = true ] && [ "$PROTOCOL" != vless ] && [ "$PROTOCOL" != vmess ]; then
+        echo "MUX is only supported for VLESS and VMess and will be ignored for $PROTOCOL" >&2
+    fi
 
     WS_HEADERS_JSON="$(json_object_or_empty "$WS_HEADERS")"
     HTTPUP_HEADERS_JSON="$(json_object_or_empty "$HTTPUP_HEADERS")"
@@ -1110,7 +1108,6 @@ parse() {
       --arg reality_password "$REALITY_PASSWORD" \
       --arg reality_spider_x "$REALITY_SPIDER_X" \
       --arg reality_mldsa65_verify "$REALITY_MLDSA65_VERIFY" \
-      --arg reality_browser "${REALITY_BROWSER:-${XRAY_REALITY_BROWSER:-}}" \
       --arg mux_xudp_proxy_udp443 "$MUX_XUDPPROXYUDP443" \
       --arg tls_alpn "$TLS_ALPN" \
       --arg tls_verify_names "$TLS_VERIFY_NAMES" \
@@ -1158,15 +1155,19 @@ parse() {
       def putstr($k; $v): if nonempty($v) then . + {($k): $v} else . end;
       def putnum($k; $v): if $v > 0 then . + {($k): $v} else . end;
       def putbool($k; $v): if nonempty($v) then . + {($k): ($v == "true")} else . end;
+      # Mux.Cool есть только у VLESS и VMess: "settings.multiplex", а не
+      # "mux" рядом с settings.
+      def multiplex:
+        if $mux_enabled then . + {multiplex:{concurrency:$mux_concurrency, xudpConcurrency:$mux_xudp_concurrency, xudpProxyUDP443:$mux_xudp_proxy_udp443}} else . end;
       def base_settings:
         if $protocol == "vless" then
-          {vnext:[{address:$address, port:$port, users:[({id:$uuid, encryption:$vless_encryption, level:$vless_level} | putstr("flow"; $vless_flow))]}]}
+          ({address:$address, port:$port, id:$uuid, encryption:$vless_encryption, level:$vless_level} | putstr("flow"; $vless_flow) | multiplex)
         elif $protocol == "vmess" then
-          {vnext:[{address:$address, port:$port, users:[{id:$vmess_uuid, security:$vmess_security, level:$vmess_level}]}]}
+          ({address:$address, port:$port, id:$vmess_uuid, security:$vmess_security, level:$vmess_level} | multiplex)
         elif $protocol == "trojan" then
-          ({address:$address, port:$port, password:$password, level:$trojan_level} | putstr("email"; $email) | putstr("flow"; $vless_flow))
+          ({address:$address, port:$port, password:$password, level:$trojan_level} | putstr("email"; $email))
         elif $protocol == "ss" then
-          ({address:$address, port:$port, method:$method, password:$password, uot:true, UoTVersion:2, level:$ss_level} | putstr("email"; $email))
+          ({address:$address, port:$port, method:$method, password:$password, level:$ss_level} | putstr("email"; $email))
         elif ($protocol == "hy2" or $protocol == "hysteria2" or $protocol == "hysteria2+realm" or $protocol == "hysteria2+realm+http") then
           {version:2, address:$address, port:$port}
         elif ($protocol == "wireguard" or $protocol == "wg") then
@@ -1202,8 +1203,7 @@ parse() {
             | putstr("shortId"; $reality_short_id)
             | putstr("password"; $reality_password)
             | putstr("mldsa65Verify"; $reality_mldsa65_verify)
-            | putstr("spiderX"; $reality_spider_x)
-            | putstr("browser"; $reality_browser));
+            | putstr("spiderX"; $reality_spider_x));
       def finalmask_settings:
         (($finalmask // {})
           | if nonempty($hy2_realm_url) then
@@ -1228,7 +1228,7 @@ parse() {
           | if $network == "httpupgrade" then . + {httpupgradeSettings: ({} | putstr("path"; $httpup_path) | putstr("host"; $httpup_host) | if ($httpup_headers|length) > 0 then . + {headers:$httpup_headers} else . end)} else . end
           | if ($protocol == "hy2" or $protocol == "hysteria2" or $protocol == "hysteria2+realm" or $protocol == "hysteria2+realm+http") then . + {hysteriaSettings:{version:2, auth:$hy2_auth}} else . end
           | if $dns_direct then . + {sockopt:{domainStrategy:"ForceIPv4"}} else . end);
-      {outbounds:[{tag:"XrayProxyRoS", protocol:$xray_protocol, settings:base_settings, streamSettings:stream_settings, mux:{enabled:$mux_enabled, concurrency:$mux_concurrency, xudpConcurrency:$mux_xudp_concurrency, xudpProxyUDP443:$mux_xudp_proxy_udp443}}]}
+      {outbounds:[{tag:"XrayProxyRoS", protocol:$xray_protocol, settings:base_settings, streamSettings:stream_settings}]}
       ' > "$tmp"
     install_config_if_changed "$tmp" /etc/xray/25_outbound.json
 }
@@ -1394,8 +1394,8 @@ config_file_xray() {
     {
       outbounds:[
         {tag:"direct",protocol:"freedom",streamSettings:{sockopt:{domainStrategy:"UseIPv4"}}},
-        {tag:"block-http",protocol:"blackhole",settings:{response:{type:"http"}}},
-        {tag:"block",protocol:"blackhole"},
+        {tag:"block-http",protocol:"freedom",settings:{firewall:[{action:"block",reply:{type:"http"},delay:0,logLevel:"none"}]}},
+        {tag:"block",protocol:"freedom",settings:{firewall:[{action:"block",delay:0,logLevel:"none"}]}},
         {tag:"dns",protocol:"dns",settings:{rules:[{qType:"65,28",rCode:5,action:"return"}]}}
       ]
     }' \

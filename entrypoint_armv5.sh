@@ -1015,6 +1015,9 @@ parse() {
     [ -z "$MUX_ENABLED" ] && MUX_ENABLED=false
     MUX_CONCURRENCY="$(int_or_default "$MUX_CONCURRENCY" 8)"
     MUX_XUDPCONCURRENCY="$(int_or_default "$MUX_XUDPCONCURRENCY" "$MUX_CONCURRENCY")"
+    if [ "$MUX_ENABLED" = true ] && [ "$PROTOCOL" != vless ] && [ "$PROTOCOL" != vmess ]; then
+        echo "MUX is only supported for VLESS and VMess and will be ignored for $PROTOCOL" >&2
+    fi
 
     WS_HEADERS_JSON="$(json_object_or_empty "$WS_HEADERS")"
     HTTPUP_HEADERS_JSON="$(json_object_or_empty "$HTTPUP_HEADERS")"
@@ -1132,15 +1135,19 @@ parse() {
       def putstr($k; $v): if nonempty($v) then . + {($k): $v} else . end;
       def putnum($k; $v): if $v > 0 then . + {($k): $v} else . end;
       def putbool($k; $v): if nonempty($v) then . + {($k): ($v == "true")} else . end;
+      # Mux.Cool есть только у VLESS и VMess: "settings.multiplex", а не
+      # "mux" рядом с settings.
+      def multiplex:
+        if $mux_enabled then . + {multiplex:{concurrency:$mux_concurrency, xudpConcurrency:$mux_xudp_concurrency, xudpProxyUDP443:$mux_xudp_proxy_udp443}} else . end;
       def base_settings:
         if $protocol == "vless" then
-          {vnext:[{address:$address, port:$port, users:[({id:$uuid, encryption:$vless_encryption, level:$vless_level} | putstr("flow"; $vless_flow))]}]}
+          ({address:$address, port:$port, id:$uuid, encryption:$vless_encryption, level:$vless_level} | putstr("flow"; $vless_flow) | multiplex)
         elif $protocol == "vmess" then
-          {vnext:[{address:$address, port:$port, users:[{id:$vmess_uuid, security:$vmess_security, level:$vmess_level}]}]}
+          ({address:$address, port:$port, id:$vmess_uuid, security:$vmess_security, level:$vmess_level} | multiplex)
         elif $protocol == "trojan" then
-          ({address:$address, port:$port, password:$password, level:$trojan_level} | putstr("email"; $email) | putstr("flow"; $vless_flow))
+          ({address:$address, port:$port, password:$password, level:$trojan_level} | putstr("email"; $email))
         elif $protocol == "ss" then
-          ({address:$address, port:$port, method:$method, password:$password, uot:true, UoTVersion:2, level:$ss_level} | putstr("email"; $email))
+          ({address:$address, port:$port, method:$method, password:$password, level:$ss_level} | putstr("email"; $email))
         elif ($protocol == "hy2" or $protocol == "hysteria2" or $protocol == "hysteria2+realm" or $protocol == "hysteria2+realm+http") then
           {version:2, address:$address, port:$port}
         elif ($protocol == "wireguard" or $protocol == "wg") then
@@ -1201,7 +1208,7 @@ parse() {
           | if $network == "httpupgrade" then . + {httpupgradeSettings: ({} | putstr("path"; $httpup_path) | putstr("host"; $httpup_host) | if ($httpup_headers|length) > 0 then . + {headers:$httpup_headers} else . end)} else . end
           | if ($protocol == "hy2" or $protocol == "hysteria2" or $protocol == "hysteria2+realm" or $protocol == "hysteria2+realm+http") then . + {hysteriaSettings:{version:2, auth:$hy2_auth}} else . end
           | if $dns_direct then . + {sockopt:{domainStrategy:"ForceIPv4"}} else . end);
-      {outbounds:[{tag:"XrayProxyRoS", protocol:$xray_protocol, settings:base_settings, streamSettings:stream_settings, mux:{enabled:$mux_enabled, concurrency:$mux_concurrency, xudpConcurrency:$mux_xudp_concurrency, xudpProxyUDP443:$mux_xudp_proxy_udp443}}]}
+      {outbounds:[{tag:"XrayProxyRoS", protocol:$xray_protocol, settings:base_settings, streamSettings:stream_settings}]}
       ' > "$tmp"
     install_config_if_changed "$tmp" /etc/xray/25_outbound.json
 }
@@ -1367,8 +1374,8 @@ config_file_xray() {
     {
       outbounds:[
         {tag:"direct",protocol:"freedom",streamSettings:{sockopt:{domainStrategy:"UseIPv4"}}},
-        {tag:"block-http",protocol:"blackhole",settings:{response:{type:"http"}}},
-        {tag:"block",protocol:"blackhole"},
+        {tag:"block-http",protocol:"freedom",settings:{firewall:[{action:"block",reply:{type:"http"},delay:0,logLevel:"none"}]}},
+        {tag:"block",protocol:"freedom",settings:{firewall:[{action:"block",delay:0,logLevel:"none"}]}},
         {tag:"dns",protocol:"dns",settings:{rules:[{qType:"65,28",rCode:5,action:"return"}]}}
       ]
     }' \

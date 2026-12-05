@@ -83,10 +83,10 @@ jobs:
             echo "build_needed=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # Стабильный релиз без регулятора окон XHTTP не выходит: если патчи
-  # (patches/xhttp-flow) не ложатся на тег или их тесты падают, прогон
-  # останавливается здесь, и пересобирать их надо руками.
-  flow:
+  # Стабильный релиз без патчей не выходит: если серии из patches/ не ложатся
+  # на тег или тесты пропатченных пакетов падают, прогон останавливается
+  # здесь, и пересобирать патчи надо руками (regen-patches.sh).
+  patches:
     needs: check
     if: needs.check.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
@@ -94,22 +94,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Test the XHTTP flow patches on the release
+      - name: Test the patches on the release
         run: |
           set -euo pipefail
-          docker run --rm -v "$PWD/patches/xhttp-flow:/patches:ro" \
+          docker run --rm -v "$PWD:/ros:ro" \
             -e REF=${{ needs.check.outputs.version }} -e REPO=${{ env.XRAY_REPO }} \
             golang:${{ needs.check.outputs.go_version }}-alpine sh -euc '
               apk add --no-cache git >/dev/null
               git clone -q "https://github.com/${REPO}.git" /src
               cd /src
               git checkout -q --detach "$REF"
-              for p in /patches/*.patch; do git apply "$p"; done
               export GOTOOLCHAIN=local CGO_ENABLED=0
-              go test -short -count=1 -run "Flow|FrameParser|RewriteInitial" ./transport/internet/splithttp/'
+              go mod download
+              sh /ros/apply-patches.sh /ros/patches
+              go test -short -count=1 ./app/dispatcher/ ./common/protocol/... ./transport/internet/ ./transport/internet/tls/ ./transport/internet/httpupgrade/ ./transport/internet/splithttp/ ./proxy/'
 
   build:
-    needs: [check, flow]
+    needs: [check, patches]
     if: needs.check.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
     strategy:

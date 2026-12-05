@@ -65,15 +65,13 @@ Xray запускается с `/etc/xray/` как директорией multi-
 | `DNS_MODE` | `fake-ip` | `fake-ip` выдает адреса из Fake-IP пула. Любое другое значение выключает Fake-IP и возвращает IP-адреса ресурсов через DoH. |
 | `FAKE_IP_RANGE` | `198.18.0.0/15` | Диапазон Fake-IP пула. [Docs](https://xtls.github.io/ru/config/fakedns.html). |
 | `DNS_DIRECT` | `true` | Отправляет собственные DoH-запросы контейнера напрямую, мимо прокси. `false` — резолвить через туннель; адрес самого прокси при этом резолвит системный резолвер, потому что резолвить его через туннель означало бы уже иметь туннель. |
-| `MUX` | `false` | Включение Xray outbound mux. [Docs](https://xtls.github.io/ru/config/outbound.html#muxobject). |
-| `MUX_CONCURRENCY` | `8` | Конкурентность TCP mux. [Docs](https://xtls.github.io/ru/config/outbound.html#muxobject). |
-| `MUX_XUDPCONCURRENCY` | `MUX_CONCURRENCY` | Конкурентность UDP mux. [Docs](https://xtls.github.io/ru/config/outbound.html#muxobject). |
-| `MUX_XUDPPROXYUDP443` | `reject` | Обработка UDP/443 в Xray mux. [Docs](https://xtls.github.io/ru/config/outbound.html#muxobject). |
+| `MUX` | `false` | Включает Mux.Cool для ссылок VLESS и VMess: `settings.multiplex` ядра, который заменил `mux` аутбаунда. Для других протоколов игнорируется. |
+| `MUX_CONCURRENCY` | `8` | Конкурентность TCP multiplex (`settings.multiplex.concurrency`). |
+| `MUX_XUDPCONCURRENCY` | `MUX_CONCURRENCY` | Конкурентность UDP (XUDP) multiplex (`settings.multiplex.xudpConcurrency`). |
+| `MUX_XUDPPROXYUDP443` | `reject` | Обработка UDP/443 под multiplex (`settings.multiplex.xudpProxyUDP443`). |
 | `TPROXY` | `true` | С NFTables: `true` использует Redirect TCP + TProxy UDP, `false` использует Redirect TCP + TUN UDP. |
 | `QUIC_DROP` | `false` | `true` добавляет в Xray routing правило блокировки UDP/443. |
 | `HY2_HOP_INTERVAL` | `30` | Секунд между сменами удалённого порта, когда ссылка Hysteria2 просит port hopping (`mport` или диапазон портов). Не меньше 5. |
-| `XRAY_XHTTP_FLOW` | пусто | `on` включает регулятор окон HTTP/2 для XHTTP поверх TCP: окно загрузки следует за тем, что реально вычитано, а не фиксированные 4 МиБ на стрим. По умолчанию выключен. Ссылка может включить или выключить его для себя через `"h2Flow": {"enabled": true}` в `extra` XHTTP. Полезен к серверам без регулятора: там он сам держит очередь короткой. Перед сервером с `h2Flow` он видит, что сервер регулирует, объявляет ему настоящее окно и в загрузки не вмешивается, так что его можно оставлять включённым (начиная с патчей ka-29). |
-| `XRAY_REALITY_BROWSER` | пусто | `auto` включает режим REALITY `browser` для ссылок REALITY, которые сами его не задают: клиент возобновляет сессии по тикетам, как браузер его отпечатка (`chrome`, `edge`, `firefox`), а XHTTP по HTTP/2 начинает соединение, как браузер. Ссылка задаёт его для себя параметром `browser=auto` (или `browser=off`), в ссылке VMess — полем `"browser"`. Работает, только если на сервере тоже стоит `"browser": "auto"` в `realitySettings` и сервер — сборка с этим режимом (Medium1992/Xray-core-fork h2Flow-7 и новее); с другим сервером соединения идут как раньше. По умолчанию выключен. |
 
 ## 🛠 Установка в RouterOS
 
@@ -118,6 +116,7 @@ Xray запускается с `/etc/xray/` как директорией multi-
 - Чтобы выключить Fake-IP ответы и возвращать IP-адреса ресурсов через DoH, задайте `DNS_MODE=real-ip`.
 - Чтобы зафиксировать конкретное ядро Xray вместо самого свежего, используйте тег версии, например `ghcr.io/medium1992/xray-proxy-ros:v26.7.28`.
 - Xray-core собирается из исходников воркфлоу этого репозитория, на свежем стабильном Go и с теми же флагами сборки, что и в апстриме. Ядро сообщает о себе версию `X.Y.Z-ros` (`X.Y.Z-ros.alpha` в альфа-канале), чтобы в панели было видно, что это не официальная сборка. Готовые бинарники публикуются в релизы `stable` и `alpha` этого репозитория, откуда их и забирает Docker build.
+- В ядре клиентские патчи из `patches/` (их накладывает `apply-patches.sh`): свежие отпечатки uTLS (Firefox 156, Edge 157, равномерное перемешивание Chrome), дополнительные снифферы (STUN, голос Discord, BitTorrent DHT, трекеры, LSD и uTP), half-close TCP и закрытие соединения при неудачном рукопожатии TLS/REALITY/HTTPUpgrade с пределом 10 с на рукопожатие XHTTP, запасное TCP-подключение через 250 мс. Буферы на соединение уменьшены (пайп диспетчера 64 КиБ на amd64, буфер записи HTTP/2 32 КиБ). Если апстрим-`main` ломает патчи, alpha собирается без них и сообщает версию `X.Y.Z-ros.alpha.nopatch`.
 
 ## 💖 Поддержка проекта
 

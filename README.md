@@ -65,15 +65,13 @@ Xray is started with `/etc/xray/` as a multi-file config directory, so additiona
 | `DNS_MODE` | `fake-ip` | `fake-ip` returns addresses from the Fake-IP pool. Any other value disables Fake-IP and returns resource IP addresses from DoH. |
 | `FAKE_IP_RANGE` | `198.18.0.0/15` | Fake-IP pool range. [Docs](https://xtls.github.io/en/config/fakedns.html). |
 | `DNS_DIRECT` | `true` | Sends the container's own DoH queries out directly, bypassing the proxy. Set to `false` to resolve through the tunnel instead; the proxy's own address is then resolved by the system resolver, since resolving it through the tunnel would require the tunnel. |
-| `MUX` | `false` | Enables Xray outbound mux. [Docs](https://xtls.github.io/en/config/outbound.html#muxobject). |
-| `MUX_CONCURRENCY` | `8` | TCP mux concurrency. [Docs](https://xtls.github.io/en/config/outbound.html#muxobject). |
-| `MUX_XUDPCONCURRENCY` | `MUX_CONCURRENCY` | UDP mux concurrency. [Docs](https://xtls.github.io/en/config/outbound.html#muxobject). |
-| `MUX_XUDPPROXYUDP443` | `reject` | Xray mux UDP/443 handling. [Docs](https://xtls.github.io/en/config/outbound.html#muxobject). |
+| `MUX` | `false` | Enables Mux.Cool for VLESS and VMess links: the core's `settings.multiplex`, which replaced the outbound's `mux`. Ignored for other protocols. |
+| `MUX_CONCURRENCY` | `8` | TCP multiplex concurrency (`settings.multiplex.concurrency`). |
+| `MUX_XUDPCONCURRENCY` | `MUX_CONCURRENCY` | UDP (XUDP) multiplex concurrency (`settings.multiplex.xudpConcurrency`). |
+| `MUX_XUDPPROXYUDP443` | `reject` | UDP/443 handling under multiplex (`settings.multiplex.xudpProxyUDP443`). |
 | `TPROXY` | `true` | With NFTables: `true` uses Redirect TCP + TProxy UDP, `false` uses Redirect TCP + TUN UDP. |
 | `QUIC_DROP` | `false` | `true` adds an Xray routing rule that blocks UDP/443. |
 | `HY2_HOP_INTERVAL` | `30` | Seconds between remote port changes when a Hysteria2 link asks for port hopping (`mport` or a port range). Must be at least 5. |
-| `XRAY_XHTTP_FLOW` | empty | `on` enables the HTTP/2 window governor for XHTTP over TCP: the download window follows what is actually read instead of a fixed 4 MiB per stream. Off by default. A link can also turn it on or off for itself with `"h2Flow": {"enabled": true}` in its XHTTP `extra`. It helps toward servers without the governor, where it keeps the queue short itself. Toward a server with `h2Flow` it sees the server govern, shows it the real window and leaves the downloads to it, so it can stay on either way (from the ka-29 patches on). |
-| `XRAY_REALITY_BROWSER` | empty | `auto` turns on REALITY `browser` mode for REALITY links that do not set it themselves: the client resumes sessions with tickets the way the browser of its fingerprint does (`chrome`, `edge`, `firefox`), and XHTTP over HTTP/2 starts a connection the way that browser does. A link sets it for itself with `browser=auto` (or `browser=off`), a VMess link with a `"browser"` field. It takes effect only when the server also has `"browser": "auto"` in `realitySettings` and runs a build with this mode (Medium1992/Xray-core-fork h2Flow-7 or later); toward any other server connections go as before. Off by default. |
 
 ## 🛠 RouterOS Install
 
@@ -118,6 +116,7 @@ Then put your proxy URL into `LINK` and restart the container.
 - To disable Fake-IP answers and return resource IP addresses from DoH, set `DNS_MODE=real-ip`.
 - To pin a particular Xray core rather than follow the newest one, use its version tag, for example `ghcr.io/medium1992/xray-proxy-ros:v26.7.28`.
 - Xray-core is built from source by this repository's workflows, on the newest stable Go, with the same build flags upstream uses. The core reports itself as `X.Y.Z-ros` (`X.Y.Z-ros.alpha` on the alpha channel) so a panel can tell these builds from the official ones. The resulting binaries are published to this repository's `stable` and `alpha` releases, and the Docker build pulls them from there.
+- The core carries client-side patches from `patches/` (applied by `apply-patches.sh`): current uTLS fingerprints (Firefox 156, Edge 157, an even Chrome shuffle), extra sniffers (STUN, Discord voice, BitTorrent DHT, trackers, LSD and uTP), TCP half-close and prompt closing of failed TLS/REALITY/HTTPUpgrade handshakes with a 10 s bound on the XHTTP handshake, and a backup TCP connect after 250 ms. It also uses smaller per-connection buffers (64 KiB dispatcher pipe on amd64, 32 KiB HTTP/2 write buffer). If upstream `main` breaks the patches, the alpha is built without them and reports itself as `X.Y.Z-ros.alpha.nopatch`.
 
 ## 💖 Support
 

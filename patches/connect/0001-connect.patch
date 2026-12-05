@@ -1,5 +1,5 @@
-patches/connect as one diff on XTLS/Xray-core v26.11.9 (676eaf66)
-after the series before it in Dockerfile-release. Written by regen-patches.sh.
+patches/connect as one diff on XTLS/Xray-core 919d0ae8 (919d0ae8)
+after the series before it in apply-patches.sh. Written by regen-patches.sh.
 
 diff --git a/transport/internet/dial_backup.go b/transport/internet/dial_backup.go
 new file mode 100644
@@ -295,7 +295,7 @@ index 00000000..76e8d5fa
 +	}
 +}
 diff --git a/transport/internet/dialer.go b/transport/internet/dialer.go
-index 6d7b905d..6ceb9988 100644
+index 0af30ebb..b088db51 100644
 --- a/transport/internet/dialer.go
 +++ b/transport/internet/dialer.go
 @@ -240,7 +240,7 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
@@ -307,7 +307,7 @@ index 6d7b905d..6ceb9988 100644
  	}
  
  	if newDest, err := checkAddressPortStrategy(ctx, dest, sockopt); err == nil && newDest != nil {
-@@ -278,7 +278,22 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
+@@ -279,7 +279,22 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
  		return redirect(ctx, dest, sockopt.DialerProxy, h), nil
  	}
  

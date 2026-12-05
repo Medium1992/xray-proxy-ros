@@ -49,63 +49,39 @@ ARG PIPE_BUFFER_KB=64
 # значение, пока не принят.
 ARG H2_SCRATCH_KB=32
 
-# Регулятор окон HTTP/2 для XHTTP из форка mux-ka (patches/xhttp-flow): окно
-# приёма загрузки растёт только по тому, что читатель реально вычитал за RTT,
-# как автоподстройка TCP. Без него Go держит до 4 МиБ непрочитанного на каждый
-# стрим. required — патчи обязаны лечь, иначе сборка падает; off — ядро без
-# регулятора. В собранном ядре регулятор выключен, пока его не включит
-# переменная окружения XRAY_XHTTP_FLOW=on или "h2Flow" в extra ссылки.
-# Там же рукопожатие TLS/REALITY клиента XHTTP ограничено 10 с: заглохшее после
-# ClientHello больше не держит все запросы, вставшие за этим дозвоном.
-ARG XHTTP_FLOW=required
-
-# Mux.Cool поверх XHTTP и серверный KeepAlive для простаивающего downlink
-# (patches/xhttp-mux), параметры "muxKeepAliveSecs" и "muxKeepAliveBytes" в
-# extra. required — патч обязан лечь; off — без него. Требует XHTTP_FLOW=required.
-ARG XHTTP_MUX=required
-
-# "allowX25519" в realitySettings (patches/reality): сервер снова принимает
-# Client Hello только с X25519, без X25519MLKEM768. Такой Client Hello влезает в
-# один TCP-сегмент, гибридный никогда, и путь, который режет второй сегмент,
-# иначе отрезает всех клиентов. По умолчанию выключено, как у апстрима.
-# Там же: соединение fallback, которое цель оборвала (RST), закрывается и на
-# стороне клиента, а не только наполовину; молчащий клиент больше не держит
-# горутины сервера (XTLS/REALITY@8530a57, в main REALITY его нет).
-# required — патчи обязаны лечь; off — без них.
-ARG REALITY_X25519=required
-
+# Патчи из patches/ накладывает apply-patches.sh, каждая серия включается
+# своим аргументом: required — серия обязана лечь, иначе сборка падает; off —
+# без неё. Ядро собирается для клиента на роутере, серверных правок здесь нет.
+#
 # uTLS (patches/utls): "firefox" — отпечаток Firefox 156 вместо 148 (тот слал
 # шифры ECDSA CBC и группы FFDHE, от которых Firefox отказался, и не слал
-# session_ticket и psk_key_exchange_modes); расширения Chrome перемешиваются
-# равномерно (раньше ALPN был первым в 11% хелло вместо 5,9%); Firefox
-# доводит рукопожатие, если сервер выбрал P-256 (refraction-networking/utls#402);
-# "randomized" и "randomizednoalpn" всегда шлют ключ X25519MLKEM768 и без P-256
-# (раньше примерно половина запусков слала хелло, которое отклоняет REALITY);
-# "edge" — Edge 157 вместо Edge 85 из 2020 года (тот слал TLS 1.0–1.3 без
-# X25519MLKEM768, и REALITY его не принимал); каждая перестановка расширений
-# Chrome берётся из crypto/rand, как в BoringSSL.
-# required — патч обязан лечь; off — без него.
+# session_ticket и psk_key_exchange_modes); "edge" — Edge 157 вместо Edge 85
+# из 2020 года (тот слал TLS 1.0–1.3 без X25519MLKEM768, и REALITY его не
+# принимал); каждая перестановка расширений Chrome берётся из crypto/rand и
+# равномерна, как в BoringSSL (раньше ALPN был первым в 11% хелло вместо
+# 5,9%); Firefox доводит рукопожатие, если сервер выбрал P-256
+# (refraction-networking/utls#402); "randomized" и "randomizednoalpn" всегда
+# шлют ключ X25519MLKEM768 и без P-256.
 ARG UTLS=required
 
-# Снифферы из форка mux-ka (patches/sniff): STUN для правила
-# "protocol": ["stun"] (звонки WebRTC, WhatsApp, Telegram, FaceTime),
-# IP discovery голоса Discord для "discordrtc", DHT и UDP-трекеры,
-# HTTP-запросы к трекерам, LSD и рукопожатие в uTP для "bittorrent",
-# ClientHello в нескольких TLS-записях. Сниффер, которому нужно больше данных,
-# чем лежит в кэше, заканчивает сниффинг, а не кэширует загрузку клиента до
-# конца бюджета сниффинга.
-# required — патчи обязаны лечь; off — без них.
+# Снифферы (patches/sniff): STUN для правила "protocol": ["stun"] (звонки
+# WebRTC, WhatsApp, Telegram, FaceTime), IP discovery голоса Discord для
+# "discordrtc", DHT и UDP-трекеры, HTTP-запросы к трекерам, LSD и рукопожатие
+# в uTP для "bittorrent", ClientHello в нескольких TLS-записях. Сниффер,
+# которому нужно больше данных, чем лежит в кэше, заканчивает сниффинг, а не
+# кэширует загрузку клиента до конца бюджета сниффинга.
 ARG SNIFF=required
 
-# Half-close TCP (patches/close): freedom передаёт цели FIN клиента, а SOCKS,
-# HTTP CONNECT и dokodemo-door передают приложению конец ответа сразу, а не
-# через uplinkOnly (1 с). Только для голых TCP- и Unix-сокетов. Там же: при
-# ошибке рукопожатия TLS/REALITY (например, вместо TLS пришла HTTP-заглушка)
-# соединение закрывается, а не ждёт сборщика мусора; httpupgrade с "unsafe"
-# больше не висит вечно на сервере, который молчит, и закрывает сокет, если
-# апгрейд не удался; лог XHTTP называет предел рукопожатия («TLS handshake did
-# not finish in 10s»); обновление сертификата и OCSP не гоняется с рукопожатием.
-# required — патч обязан лечь; off — без него.
+# Half-close TCP и закрытия (patches/close): freedom передаёт цели FIN
+# клиента, а SOCKS, HTTP CONNECT и dokodemo-door передают приложению конец
+# ответа сразу, а не через uplinkOnly (1 с); только для голых TCP- и
+# Unix-сокетов. При ошибке рукопожатия TLS/REALITY (например, вместо TLS
+# пришла HTTP-заглушка) соединение закрывается, а не ждёт сборщика мусора;
+# httpupgrade с "unsafe" больше не висит вечно на молчащем сервере и
+# закрывает сокет, если апгрейд не удался. Рукопожатие TLS/REALITY клиента
+# XHTTP ограничено 10 с: заглохшее после ClientHello больше не держит все
+# запросы, вставшие за этим дозвоном, и лог называет предел («TLS handshake
+# did not finish in 10s»).
 ARG HALF_CLOSE=required
 
 # Запасное TCP-подключение (patches/connect): если SYN не получил ответа за
@@ -114,18 +90,7 @@ ARG HALF_CLOSE=required
 # Рукопожатие TLS/REALITY по-прежнему одно на соединение. Только к IP-адресу
 # и только у прокси-аутбаундов: не у freedom и не для домена, который
 # резолвит сам Go.
-# required — патч обязан лечь; off — без него.
 ARG BACKUP_CONNECT=required
-
-# Режим REALITY "browser" (patches/browser): с "browser": "auto" в
-# realitySettings клиент возобновляет сессии по тикетам, как браузер его
-# отпечатка (chrome, edge, firefox), а сервер выдаёт тикеты и отвечает на них,
-# как его target; XHTTP по HTTP/2 начинает соединение, как браузер. Работает,
-# только если режим включён на обеих сторонах и сервер — сборка с этим режимом
-# (h2Flow-7 и новее). Без "browser" в конфиге всё как раньше.
-# required — патч обязан лечь, и все серии выше должны быть required: патч
-# ложится поверх них; off — без него.
-ARG BROWSER=required
 
 # GOTOOLCHAIN=local запрещает Go молча подтянуть себе другой тулчейн: собираем
 # ровно тем, что в образе, а несовместимость с go.mod апстрима всплывает
@@ -151,43 +116,6 @@ WORKDIR /src
 
 RUN git checkout --detach "$XRAY_REF" \
     || { echo "Failed to check out ${XRAY_REPO}@${XRAY_REF}" >&2; exit 1; }
-
-# git apply, а не git am: HEAD остаётся коммитом апстрима, и в core.build
-# уходит его хэш. Хуки проверяются отдельно: патч может лечь, но не туда.
-COPY patches/xhttp-flow /patches/xhttp-flow
-RUN set -eu; \
-    case "$XHTTP_FLOW" in \
-      off) echo "XHTTP flow governor: off"; exit 0 ;; \
-      required) ;; \
-      *) echo "XHTTP_FLOW must be required or off, got '$XHTTP_FLOW'" >&2; exit 1 ;; \
-    esac; \
-    for p in /patches/xhttp-flow/*.patch; do \
-      git apply "$p" \
-        || { echo "XHTTP flow patch $(basename "$p") no longer applies" >&2; exit 1; }; \
-    done; \
-    grep -q 'flowListener{' transport/internet/splithttp/hub.go \
-      && grep -q 'newFlowClientConn(conn)' transport/internet/splithttp/dialer.go \
-      && grep -q 'context.WithTimeout(ctxInner, 10\*time.Second)' transport/internet/splithttp/dialer.go \
-      || { echo "XHTTP flow governor hooks are missing after patching" >&2; exit 1; }; \
-    echo "XHTTP flow governor: included"
-
-COPY patches/xhttp-mux /patches/xhttp-mux
-RUN set -eu; \
-    case "$XHTTP_MUX" in \
-      off) echo "XHTTP Mux.Cool: off"; exit 0 ;; \
-      required) ;; \
-      *) echo "XHTTP_MUX must be required or off, got '$XHTTP_MUX'" >&2; exit 1 ;; \
-    esac; \
-    [ "$XHTTP_FLOW" = required ] \
-      || { echo "XHTTP_MUX=required needs XHTTP_FLOW=required" >&2; exit 1; }; \
-    for p in /patches/xhttp-mux/*.patch; do \
-      git apply "$p" \
-        || { echo "XHTTP Mux.Cool patch $(basename "$p") no longer applies" >&2; exit 1; }; \
-    done; \
-    grep -q 'MuxKeepAliveSecs' infra/conf/transport_method.go \
-      && grep -q 'KeepAlive' common/mux/server.go \
-      || { echo "XHTTP Mux.Cool hooks are missing after patching" >&2; exit 1; }; \
-    echo "XHTTP Mux.Cool: included"
 
 # Единственное место, по которому панель может увидеть, что ядро не
 # официальное. Version_x/y/z объявлены как byte, поэтому -X до них не
@@ -240,129 +168,9 @@ RUN set -eu; \
     echo "go mod download failed after 5 attempts" >&2; \
     exit 1
 
-# xtls/reality той версии, что требует go.mod апстрима, копируется из кэша
-# модулей в third_party/reality, на неё и на код Xray ложатся патчи, и replace
-# направляет сборку на эту копию.
-COPY patches/reality /patches/reality
-RUN set -eu; \
-    case "$REALITY_X25519" in \
-      off) echo "REALITY allowX25519: off"; exit 0 ;; \
-      required) ;; \
-      *) echo "REALITY_X25519 must be required or off, got '$REALITY_X25519'" >&2; exit 1 ;; \
-    esac; \
-    mkdir -p third_party; \
-    cp -r "$(go list -m -f '{{.Dir}}' github.com/xtls/reality)" third_party/reality; \
-    chmod -R u+w third_party/reality; \
-    for p in /patches/reality/*.patch; do \
-      git apply "$p" \
-        || { echo "REALITY patch $(basename "$p") no longer applies" >&2; exit 1; }; \
-    done; \
-    go mod edit -replace github.com/xtls/reality=./third_party/reality; \
-    grep -q 'AllowX25519 bool' third_party/reality/common.go \
-      && grep -q 'underlying.Close()' third_party/reality/tls.go \
-      && grep -q 'AllowX25519' infra/conf/transport_security.go \
-      || { echo "REALITY allowX25519 hooks are missing after patching" >&2; exit 1; }; \
-    echo "REALITY allowX25519: included"
-
-COPY patches/utls /patches/utls
-RUN set -eu; \
-    case "$UTLS" in \
-      off) echo "uTLS: off"; exit 0 ;; \
-      required) ;; \
-      *) echo "UTLS must be required or off, got '$UTLS'" >&2; exit 1 ;; \
-    esac; \
-    mkdir -p third_party; \
-    cp -r "$(go list -m -f '{{.Dir}}' github.com/refraction-networking/utls)" third_party/utls; \
-    chmod -R u+w third_party/utls; \
-    for p in /patches/utls/*.patch; do \
-      git apply "$p" \
-        || { echo "uTLS patch $(basename "$p") no longer applies" >&2; exit 1; }; \
-    done; \
-    go mod edit -replace github.com/refraction-networking/utls=./third_party/utls; \
-    grep -q 'HelloFirefox_Auto = HelloFirefox_156' third_party/utls/u_common.go \
-      && grep -q 'crand.Int(crand.Reader, big.NewInt(int64(i+1)))' third_party/utls/u_parrots.go \
-      && grep -q 'HelloEdge_Auto = HelloEdge_157' third_party/utls/u_common.go \
-      && grep -q 'func FixRandomizedHello' transport/internet/tls/tls.go \
-      || { echo "uTLS hooks are missing after patching" >&2; exit 1; }; \
-    echo "uTLS: included"
-
-COPY patches/sniff /patches/sniff
-RUN set -eu; \
-    case "$SNIFF" in \
-      off) echo "Sniffers: off"; exit 0 ;; \
-      required) ;; \
-      *) echo "SNIFF must be required or off, got '$SNIFF'" >&2; exit 1 ;; \
-    esac; \
-    for p in /patches/sniff/*.patch; do \
-      git apply "$p" \
-        || { echo "Sniffer patch $(basename "$p") no longer applies" >&2; exit 1; }; \
-    done; \
-    grep -q 'stun.SniffSTUN' app/dispatcher/sniffer.go \
-      && grep -q 'bittorrent.SniffDHT' app/dispatcher/sniffer.go \
-      && grep -q 'discord.SniffIPDiscovery' app/dispatcher/sniffer.go \
-      && grep -q 'sniffHTTPOrTracker' app/dispatcher/sniffer.go \
-      || { echo "Sniffer hooks are missing after patching" >&2; exit 1; }; \
-    echo "Sniffers: included"
-
-COPY patches/close /patches/close
-RUN set -eu; \
-    case "$HALF_CLOSE" in \
-      off) echo "TCP half-close: off"; exit 0 ;; \
-      required) ;; \
-      *) echo "HALF_CLOSE must be required or off, got '$HALF_CLOSE'" >&2; exit 1 ;; \
-    esac; \
-    # --3way: upstream takes hunks of this series (XTLS/Xray-core#7395); a
-    # hunk already upstream merges as is, so one patch serves the release
-    # and main. git add first: --3way checks files against the index.
-    git add -A; \
-    for p in /patches/close/*.patch; do \
-      git apply --3way "$p" \
-        || { echo "Half-close patch $(basename "$p") no longer applies" >&2; exit 1; }; \
-    done; \
-    grep -q 'proxy.CloseWriteRAW(conn)' proxy/freedom/freedom.go \
-      && grep -q 'proxy.NewHalfClosingWriter(conn)' proxy/socks/server.go \
-      && grep -q 'uConn.Close()' transport/internet/reality/reality.go \
-      || { echo "Half-close hooks are missing after patching" >&2; exit 1; }; \
-    echo "TCP half-close: included"
-
-COPY patches/connect /patches/connect
-RUN set -eu; \
-    case "$BACKUP_CONNECT" in \
-      off) echo "Backup connect: off"; exit 0 ;; \
-      required) ;; \
-      *) echo "BACKUP_CONNECT must be required or off, got '$BACKUP_CONNECT'" >&2; exit 1 ;; \
-    esac; \
-    for p in /patches/connect/*.patch; do \
-      git apply "$p" \
-        || { echo "Backup connect patch $(basename "$p") no longer applies" >&2; exit 1; }; \
-    done; \
-    grep -q 'return systemDial(ctx, src, dest, sockopt, outboundName)' transport/internet/dialer.go \
-      && grep -q 'outboundName == "freedom"' transport/internet/dialer.go \
-      && grep -q 'func connectWithBackup' transport/internet/dial_backup.go \
-      || { echo "Backup connect hooks are missing after patching" >&2; exit 1; }; \
-    echo "Backup connect: included"
-
-COPY patches/browser /patches/browser
-RUN set -eu; \
-    case "$BROWSER" in \
-      off) echo "REALITY browser mode: off"; exit 0 ;; \
-      required) ;; \
-      *) echo "BROWSER must be required or off, got '$BROWSER'" >&2; exit 1 ;; \
-    esac; \
-    for v in XHTTP_FLOW XHTTP_MUX REALITY_X25519 UTLS SNIFF HALF_CLOSE BACKUP_CONNECT; do \
-      [ "$(eval echo "\$$v")" = required ] \
-        || { echo "BROWSER=required needs $v=required" >&2; exit 1; }; \
-    done; \
-    for p in /patches/browser/*.patch; do \
-      git apply "$p" \
-        || { echo "REALITY browser patch $(basename "$p") no longer applies" >&2; exit 1; }; \
-    done; \
-    grep -q 'string browser = 101' transport/internet/reality/config.proto \
-      && grep -q 'func NewUClient' transport/internet/tls/uclient.go \
-      && grep -q 'shapeStartup' transport/internet/splithttp/h2flow.go \
-      && grep -q 'Browser' infra/conf/transport_security.go \
-      || { echo "REALITY browser hooks are missing after patching" >&2; exit 1; }; \
-    echo "REALITY browser mode: included"
+COPY patches /patches
+COPY apply-patches.sh /apply-patches.sh
+RUN sh /apply-patches.sh /patches
 
 # С Go 1.27 x/net/http2 стал обёрткой над stdlib, и frameScratchBufferLen
 # работает из копии в $GOROOT/src/net/http/internal/http2. Stdlib собирается

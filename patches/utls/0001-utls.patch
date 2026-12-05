@@ -1,5 +1,5 @@
-patches/utls as one diff on XTLS/Xray-core v26.11.9 (676eaf66)
-after the series before it in Dockerfile-release. Written by regen-patches.sh.
+patches/utls as one diff on XTLS/Xray-core 919d0ae8 (919d0ae8)
+after the series before it in apply-patches.sh. Written by regen-patches.sh.
 
 diff --git a/third_party/utls/key_schedule.go b/third_party/utls/key_schedule.go
 index e423484a..3a7e55d9 100644
@@ -454,7 +454,7 @@ index 00000000..f2a2bf8c
 +	}
 +}
 diff --git a/transport/internet/tls/tls.go b/transport/internet/tls/tls.go
-index 07c214b4..30b081c1 100644
+index 96c6aa57..5e670340 100644
 --- a/transport/internet/tls/tls.go
 +++ b/transport/internet/tls/tls.go
 @@ -11,6 +11,7 @@ import (

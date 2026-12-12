@@ -1158,7 +1158,7 @@ parse() {
       # Mux.Cool есть только у VLESS и VMess: "settings.multiplex", а не
       # "mux" рядом с settings.
       def multiplex:
-        if $mux_enabled then . + {multiplex:{concurrency:$mux_concurrency, xudpConcurrency:$mux_xudp_concurrency, xudpProxyUDP443:$mux_xudp_proxy_udp443}} else . end;
+        if $mux_enabled then . + {multiplex:{maxInnerConns:$mux_concurrency, xudpMaxInnerConns:$mux_xudp_concurrency, xudpProxyUDP443:$mux_xudp_proxy_udp443}} else . end;
       def base_settings:
         if $protocol == "vless" then
           ({address:$address, port:$port, id:$uuid, encryption:$vless_encryption, level:$vless_level} | putstr("flow"; $vless_flow) | multiplex)

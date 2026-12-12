@@ -118,8 +118,9 @@ RUN git checkout --detach "$XRAY_REF" \
     || { echo "Failed to check out ${XRAY_REPO}@${XRAY_REF}" >&2; exit 1; }
 
 # Единственное место, по которому панель может увидеть, что ядро не
-# официальное. Version_x/y/z объявлены как byte, поэтому -X до них не
-# дотянется — правим саму Version().
+# официальное. Номера версии объявлены как byte, поэтому -X до них не
+# дотянется — правим саму строку: version.String() в common/version (апстрим
+# после #7612) или core.Version() в релизах до него.
 #
 # Суффикс обязан быть валидным semver prerelease: remnanode отдаёт панели
 # semver.valid(semver.coerce(первая строка "xray version", includePrerelease)),
@@ -135,11 +136,17 @@ RUN set -eu; \
     fi; \
     printf '%s' "$XRAY_VERSION_SUFFIX" | grep -Eq '^[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*$' \
       || { echo "XRAY_VERSION_SUFFIX is not a valid semver prerelease: $XRAY_VERSION_SUFFIX" >&2; exit 1; }; \
-    grep -Fq 'fmt.Sprintf("%v.%v.%v", Version_x, Version_y, Version_z)' core/core.go \
-      || { echo "core.Version() no longer has the shape this patch expects" >&2; exit 1; }; \
-    sed -i "s|\"%v\.%v\.%v\", Version_x|\"%v.%v.%v-${XRAY_VERSION_SUFFIX}\", Version_x|" core/core.go; \
-    grep -Fq "\"%v.%v.%v-${XRAY_VERSION_SUFFIX}\", Version_x" core/core.go \
-      || { echo "version suffix patch did not apply (core/core.go)" >&2; exit 1; }; \
+    if grep -Fq 'fmt.Sprintf("%d.%d.%d", Major, Minor, Patch)' common/version/version.go 2>/dev/null; then \
+      sed -i "s|\"%d\.%d\.%d\", Major|\"%d.%d.%d-${XRAY_VERSION_SUFFIX}\", Major|" common/version/version.go; \
+      grep -Fq "\"%d.%d.%d-${XRAY_VERSION_SUFFIX}\", Major" common/version/version.go \
+        || { echo "version suffix patch did not apply (common/version/version.go)" >&2; exit 1; }; \
+    elif grep -Fq 'fmt.Sprintf("%v.%v.%v", Version_x, Version_y, Version_z)' core/core.go; then \
+      sed -i "s|\"%v\.%v\.%v\", Version_x|\"%v.%v.%v-${XRAY_VERSION_SUFFIX}\", Version_x|" core/core.go; \
+      grep -Fq "\"%v.%v.%v-${XRAY_VERSION_SUFFIX}\", Version_x" core/core.go \
+        || { echo "version suffix patch did not apply (core/core.go)" >&2; exit 1; }; \
+    else \
+      echo "the version string no longer has a shape this patch expects" >&2; exit 1; \
+    fi; \
     echo "Core version marked as X.Y.Z-${XRAY_VERSION_SUFFIX}"
 
 # Дефолт лимита пайпа для amd64. Ветки arm и arm64 не трогаются: там уже 0 и
@@ -152,11 +159,13 @@ RUN set -eu; \
     fi; \
     printf '%s' "$PIPE_BUFFER_KB" | grep -Eq '^[1-9][0-9]*$' \
       || { echo "PIPE_BUFFER_KB is not a positive number: $PIPE_BUFFER_KB" >&2; exit 1; }; \
-    grep -Fq 'return 512 * 1024' features/policy/policy.go \
+    policy=$(grep -l 'func readDefaultBufferSize' app/policy/policy.go features/policy/policy.go 2>/dev/null | head -n 1) \
+      || { echo "readDefaultBufferSize is gone" >&2; exit 1; }; \
+    grep -Fq 'return 512 * 1024' "$policy" \
       || { echo "readDefaultBufferSize no longer has the shape this patch expects" >&2; exit 1; }; \
-    sed -i "s|return 512 \* 1024|return ${PIPE_BUFFER_KB} * 1024|" features/policy/policy.go; \
-    grep -Fq "return ${PIPE_BUFFER_KB} * 1024" features/policy/policy.go \
-      || { echo "pipe buffer patch did not apply (features/policy/policy.go)" >&2; exit 1; }; \
+    sed -i "s|return 512 \* 1024|return ${PIPE_BUFFER_KB} * 1024|" "$policy"; \
+    grep -Fq "return ${PIPE_BUFFER_KB} * 1024" "$policy" \
+      || { echo "pipe buffer patch did not apply ($policy)" >&2; exit 1; }; \
     echo "Dispatcher pipe buffer set to ${PIPE_BUFFER_KB} KiB (non-ARM branch)"
 
 RUN set -eu; \

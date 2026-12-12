@@ -1,4 +1,4 @@
-patches/connect as one diff on XTLS/Xray-core 919d0ae8 (919d0ae8)
+patches/connect as one diff on XTLS/Xray-core ea4ba94 (ea4ba94)
 after the series before it in apply-patches.sh. Written by regen-patches.sh.
 
 diff --git a/transport/internet/dial_backup.go b/transport/internet/dial_backup.go
@@ -295,10 +295,10 @@ index 00000000..76e8d5fa
 +	}
 +}
 diff --git a/transport/internet/dialer.go b/transport/internet/dialer.go
-index 0af30ebb..b088db51 100644
+index dc6c952b..7c440461 100644
 --- a/transport/internet/dialer.go
 +++ b/transport/internet/dialer.go
-@@ -240,7 +240,7 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
+@@ -229,7 +229,7 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
  		}
  	}
  	if sockopt == nil {
@@ -307,7 +307,7 @@ index 0af30ebb..b088db51 100644
  	}
  
  	if newDest, err := checkAddressPortStrategy(ctx, dest, sockopt); err == nil && newDest != nil {
-@@ -279,7 +279,22 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
+@@ -268,7 +268,22 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
  		return redirect(ctx, dest, sockopt.DialerProxy, h), nil
  	}
  

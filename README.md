@@ -66,8 +66,8 @@ Xray is started with `/etc/xray/` as a multi-file config directory, so additiona
 | `FAKE_IP_RANGE` | `198.18.0.0/15` | Fake-IP pool range. [Docs](https://xtls.github.io/en/config/fakedns.html). |
 | `DNS_DIRECT` | `true` | Sends the container's own DoH queries out directly, bypassing the proxy. Set to `false` to resolve through the tunnel instead; the proxy's own address is then resolved by the system resolver, since resolving it through the tunnel would require the tunnel. |
 | `MUX` | `false` | Enables Mux.Cool for VLESS and VMess links: the core's `settings.multiplex`, which replaced the outbound's `mux`. Ignored for other protocols. |
-| `MUX_CONCURRENCY` | `8` | TCP multiplex concurrency (`settings.multiplex.concurrency`). |
-| `MUX_XUDPCONCURRENCY` | `MUX_CONCURRENCY` | UDP (XUDP) multiplex concurrency (`settings.multiplex.xudpConcurrency`). |
+| `MUX_CONCURRENCY` | `8` | Most TCP streams in one multiplexed connection (`settings.multiplex.maxInnerConns`, formerly `concurrency`). |
+| `MUX_XUDPCONCURRENCY` | `MUX_CONCURRENCY` | Most UDP (XUDP) flows in one multiplexed connection (`settings.multiplex.xudpMaxInnerConns`, formerly `xudpConcurrency`). |
 | `MUX_XUDPPROXYUDP443` | `reject` | UDP/443 handling under multiplex (`settings.multiplex.xudpProxyUDP443`). |
 | `TPROXY` | `true` | With NFTables: `true` uses Redirect TCP + TProxy UDP, `false` uses Redirect TCP + TUN UDP. |
 | `QUIC_DROP` | `false` | `true` adds an Xray routing rule that blocks UDP/443. |

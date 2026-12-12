@@ -1,19 +1,11 @@
-patches/close as one diff on XTLS/Xray-core 919d0ae8 (919d0ae8)
+patches/close as one diff on XTLS/Xray-core ea4ba94 (ea4ba94)
 after the series before it in apply-patches.sh. Written by regen-patches.sh.
 
 diff --git a/proxy/dokodemo/dokodemo.go b/proxy/dokodemo/dokodemo.go
-index 39c790c7..40e00470 100644
+index 68c557a6..8b491fbb 100644
 --- a/proxy/dokodemo/dokodemo.go
 +++ b/proxy/dokodemo/dokodemo.go
-@@ -16,6 +16,7 @@ import (
- 	"github.com/xtls/xray-core/core"
- 	"github.com/xtls/xray-core/features/policy"
- 	"github.com/xtls/xray-core/features/routing"
-+	"github.com/xtls/xray-core/proxy"
- 	"github.com/xtls/xray-core/transport"
- 	"github.com/xtls/xray-core/transport/internet/stat"
- 	"github.com/xtls/xray-core/transport/internet/tls"
-@@ -159,7 +160,7 @@ func (d *DokodemoDoor) Process(ctx context.Context, network net.Network, conn st
+@@ -153,7 +153,7 @@ func (d *DokodemoDoor) Process(ctx context.Context, network net.Network, conn st
  
  	var writer buf.Writer
  	if network == net.Network_TCP {
@@ -23,10 +15,10 @@ index 39c790c7..40e00470 100644
  		// if we are in TPROXY mode, use linux's udp forging functionality
  		if !destinationOverridden {
 diff --git a/proxy/freedom/freedom.go b/proxy/freedom/freedom.go
-index 94fc158f..d9d157b5 100644
+index a352914c..76809f1a 100644
 --- a/proxy/freedom/freedom.go
 +++ b/proxy/freedom/freedom.go
-@@ -480,6 +480,10 @@ func (h *Handler) Process(ctx context.Context, link *transport.Link, dialer inte
+@@ -476,6 +476,10 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link, dialer internet.D
  		if err := buf.Copy(input, writer, buf.UpdateActivity(timer)); err != nil {
  			return errors.New("failed to process request").Base(err)
  		}
@@ -38,12 +30,12 @@ index 94fc158f..d9d157b5 100644
  		return nil
  	}
 diff --git a/proxy/http/server.go b/proxy/http/server.go
-index 97b6d91f..91dd0f99 100644
+index b4b5025a..37e7c67b 100644
 --- a/proxy/http/server.go
 +++ b/proxy/http/server.go
-@@ -192,7 +192,7 @@ func (s *Server) handleConnect(ctx context.Context, _ *http.Request, buffer *buf
+@@ -190,7 +190,7 @@ func (s *Server) handleConnect(ctx context.Context, _ *http.Request, buffer *buf
  	if err := dispatcher.DispatchLink(
- 		ctx, dest, &transport.Link{
+ 		ctx, dest, &buf.Link{
  			Reader: reader,
 -			Writer: buf.NewWriter(conn),
 +			Writer: proxy.NewHalfClosingWriter(conn),
@@ -51,10 +43,10 @@ index 97b6d91f..91dd0f99 100644
  	); err != nil {
  		return errors.New("failed to dispatch request").Base(err)
 diff --git a/proxy/proxy.go b/proxy/proxy.go
-index 6008437e..cb11a85c 100644
+index 3476d984..297e2304 100644
 --- a/proxy/proxy.go
 +++ b/proxy/proxy.go
-@@ -825,3 +825,38 @@ func IsRAWTransportWithoutSecurity(conn stat.Connection) bool {
+@@ -819,3 +819,38 @@ func IsRAWTransportWithoutSecurity(conn stat.Connection) bool {
  	_, ok3 := iConn.(*internet.UnixConnWrapper)
  	return ok1 || ok2 || ok3
  }
@@ -94,12 +86,12 @@ index 6008437e..cb11a85c 100644
 +	return CloseWriteRAW(w.conn)
 +}
 diff --git a/proxy/socks/server.go b/proxy/socks/server.go
-index 2c2ced63..0539e29d 100644
+index a45a21a8..4936ce13 100644
 --- a/proxy/socks/server.go
 +++ b/proxy/socks/server.go
-@@ -156,7 +156,7 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
+@@ -154,7 +154,7 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
  		if err := dispatcher.DispatchLink(
- 			ctx, dest, &transport.Link{
+ 			ctx, dest, &buf.Link{
  				Reader: reader,
 -				Writer: buf.NewWriter(conn),
 +				Writer: proxy.NewHalfClosingWriter(conn),
@@ -574,10 +566,10 @@ index 00000000..a26e73c9
 +	}
 +}
 diff --git a/transport/internet/httpupgrade/dialer.go b/transport/internet/httpupgrade/dialer.go
-index 74463e67..aa2acbd1 100644
+index a853633f..9361d964 100644
 --- a/transport/internet/httpupgrade/dialer.go
 +++ b/transport/internet/httpupgrade/dialer.go
-@@ -68,10 +68,17 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
+@@ -79,10 +79,17 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
  		if fingerprint := tls.GetFingerprint(tConfig.Fingerprint); fingerprint != nil {
  			conn = tls.UClient(pconn, tlsConfig, fingerprint)
  			if err := conn.(*tls.UConn).WebsocketHandshakeContext(ctx); err != nil {
@@ -821,7 +813,7 @@ index 00000000..58ae729e
 +	}
 +}
 diff --git a/transport/internet/reality/reality.go b/transport/internet/reality/reality.go
-index e1d1c955..719c3939 100644
+index 2befcea1..605fc16e 100644
 --- a/transport/internet/reality/reality.go
 +++ b/transport/internet/reality/reality.go
 @@ -157,6 +157,7 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
@@ -865,7 +857,7 @@ index e1d1c955..719c3939 100644
  	}
  	if config.Show {
 diff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splithttp/dialer.go
-index 95b1695e..f2c27f44 100644
+index 6856df1e..e7c26916 100644
 --- a/transport/internet/splithttp/dialer.go
 +++ b/transport/internet/splithttp/dialer.go
 @@ -98,6 +98,11 @@ func decideHTTPVersion(tlsConfig *tls.Config, realityConfig *reality.Config) str
@@ -1085,10 +1077,10 @@ index 434108f9..3b982425 100644
 +	}
 +}
 diff --git a/transport/internet/tcp/dialer.go b/transport/internet/tcp/dialer.go
-index 47779c74..8d7bcb2b 100644
+index 4c29aad1..ba4d1607 100644
 --- a/transport/internet/tcp/dialer.go
 +++ b/transport/internet/tcp/dialer.go
-@@ -82,6 +82,7 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
+@@ -81,6 +81,7 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
  			err = conn.(*tls.Conn).HandshakeContext(ctx)
  		}
  		if err != nil {
@@ -1238,10 +1230,10 @@ index 00000000..92f9d9d9
 +	}
 +}
 diff --git a/transport/internet/tls/config.go b/transport/internet/tls/config.go
-index 71bd6cec..7da03170 100644
+index f2105fe0..976df91e 100644
 --- a/transport/internet/tls/config.go
 +++ b/transport/internet/tls/config.go
-@@ -11,6 +11,7 @@ import (
+@@ -12,6 +12,7 @@ import (
  	"slices"
  	"strings"
  	"sync"
@@ -1249,7 +1241,7 @@ index 71bd6cec..7da03170 100644
  	"time"
  
  	"github.com/xtls/xray-core/common/errors"
-@@ -46,13 +47,68 @@ func (c *Config) loadSelfCertPool() (*x509.CertPool, error) {
+@@ -48,13 +49,68 @@ func (c *Config) loadSelfCertPool() (*x509.CertPool, error) {
  	return root, nil
  }
  
@@ -1322,7 +1314,7 @@ index 71bd6cec..7da03170 100644
  		getX509KeyPair := func() *tls.Certificate {
  			keyPair, err := tls.X509KeyPair(entry.Certificate, entry.Key)
  			if err != nil {
-@@ -66,32 +122,46 @@ func (c *Config) BuildCertificates() []*tls.Certificate {
+@@ -68,32 +124,46 @@ func (c *Config) BuildCertificates() []*tls.Certificate {
  			}
  			return &keyPair
  		}
@@ -1383,7 +1375,7 @@ index 71bd6cec..7da03170 100644
  }
  
  func setupOcspTicker(entry *Certificate, callback func(isReloaded, isOcspstapling bool)) {
-@@ -244,8 +314,9 @@ func getGetCertificateFunc(c *tls.Config, ca []*Certificate) func(hello *tls.Cli
+@@ -246,8 +316,9 @@ func getGetCertificateFunc(c *tls.Config, ca []*Certificate) func(hello *tls.Cli
  	}
  }
  
@@ -1394,7 +1386,7 @@ index 71bd6cec..7da03170 100644
  		if len(certs) == 0 {
  			return nil, errNoCertificates
  		}
-@@ -412,7 +483,7 @@ func (c *Config) GetTLSConfig(opts ...Option) *tls.Config {
+@@ -414,7 +485,7 @@ func (c *Config) GetTLSConfig(opts ...Option) *tls.Config {
  	if len(caCerts) > 0 {
  		config.GetCertificate = getGetCertificateFunc(config, caCerts)
  	} else {
@@ -1451,10 +1443,10 @@ index 7265ed27..0699d5bb 100644
  	c := &Config{}
  
 diff --git a/transport/internet/websocket/dialer.go b/transport/internet/websocket/dialer.go
-index 0e04505b..46c3d456 100644
+index afbd57fb..3c569c16 100644
 --- a/transport/internet/websocket/dialer.go
 +++ b/transport/internet/websocket/dialer.go
-@@ -89,6 +89,7 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
+@@ -85,6 +85,7 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
  				// TLS and apply the handshake
  				cn := tls.UClient(pconn, tlsConfig, fingerprint).(*tls.UConn)
  				if err := cn.WebsocketHandshakeContext(ctx); err != nil {

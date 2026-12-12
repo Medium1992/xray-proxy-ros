@@ -66,8 +66,8 @@ Xray запускается с `/etc/xray/` как директорией multi-
 | `FAKE_IP_RANGE` | `198.18.0.0/15` | Диапазон Fake-IP пула. [Docs](https://xtls.github.io/ru/config/fakedns.html). |
 | `DNS_DIRECT` | `true` | Отправляет собственные DoH-запросы контейнера напрямую, мимо прокси. `false` — резолвить через туннель; адрес самого прокси при этом резолвит системный резолвер, потому что резолвить его через туннель означало бы уже иметь туннель. |
 | `MUX` | `false` | Включает Mux.Cool для ссылок VLESS и VMess: `settings.multiplex` ядра, который заменил `mux` аутбаунда. Для других протоколов игнорируется. |
-| `MUX_CONCURRENCY` | `8` | Конкурентность TCP multiplex (`settings.multiplex.concurrency`). |
-| `MUX_XUDPCONCURRENCY` | `MUX_CONCURRENCY` | Конкурентность UDP (XUDP) multiplex (`settings.multiplex.xudpConcurrency`). |
+| `MUX_CONCURRENCY` | `8` | Сколько TCP-потоков идёт в одном мультиплексированном соединении (`settings.multiplex.maxInnerConns`, раньше `concurrency`). |
+| `MUX_XUDPCONCURRENCY` | `MUX_CONCURRENCY` | Сколько UDP-потоков (XUDP) идёт в одном мультиплексированном соединении (`settings.multiplex.xudpMaxInnerConns`, раньше `xudpConcurrency`). |
 | `MUX_XUDPPROXYUDP443` | `reject` | Обработка UDP/443 под multiplex (`settings.multiplex.xudpProxyUDP443`). |
 | `TPROXY` | `true` | С NFTables: `true` использует Redirect TCP + TProxy UDP, `false` использует Redirect TCP + TUN UDP. |
 | `QUIC_DROP` | `false` | `true` добавляет в Xray routing правило блокировки UDP/443. |

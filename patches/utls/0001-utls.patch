@@ -1,4 +1,4 @@
-patches/utls as one diff on XTLS/Xray-core 919d0ae8 (919d0ae8)
+patches/utls as one diff on XTLS/Xray-core ea4ba94 (ea4ba94)
 after the series before it in apply-patches.sh. Written by regen-patches.sh.
 
 diff --git a/third_party/utls/key_schedule.go b/third_party/utls/key_schedule.go
@@ -371,7 +371,7 @@ index f19cf91e..3ea419a5 100644
  	}
  }
 diff --git a/transport/internet/reality/reality.go b/transport/internet/reality/reality.go
-index 4431a176..e1d1c955 100644
+index 33e7a31f..2befcea1 100644
 --- a/transport/internet/reality/reality.go
 +++ b/transport/internet/reality/reality.go
 @@ -162,6 +162,10 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
@@ -454,7 +454,7 @@ index 00000000..f2a2bf8c
 +	}
 +}
 diff --git a/transport/internet/tls/tls.go b/transport/internet/tls/tls.go
-index 96c6aa57..5e670340 100644
+index dae63d99..76257b51 100644
 --- a/transport/internet/tls/tls.go
 +++ b/transport/internet/tls/tls.go
 @@ -11,6 +11,7 @@ import (
@@ -465,7 +465,7 @@ index 96c6aa57..5e670340 100644
  	"github.com/xtls/xray-core/common/net"
  	"github.com/xtls/xray-core/common/utils"
  )
-@@ -174,6 +175,9 @@ func (c *UConn) ConnectionState() tls.ConnectionState {
+@@ -181,6 +182,9 @@ func (c *UConn) ConnectionState() tls.ConnectionState {
  
  func UClient(c net.Conn, config *tls.Config, fingerprint *utls.ClientHelloID) net.Conn {
  	utlsConn := utls.UClient(c, copyConfig(config), *fingerprint)
@@ -475,7 +475,7 @@ index 96c6aa57..5e670340 100644
  	return &UConn{UConn: utlsConn}
  }
  
-@@ -212,6 +216,51 @@ func copyConfig(c *tls.Config) *utls.Config {
+@@ -219,6 +223,51 @@ func copyConfig(c *tls.Config) *utls.Config {
  	return config
  }
  
@@ -527,7 +527,7 @@ index 96c6aa57..5e670340 100644
  func init() {
  	bigInt, _ := rand.Int(rand.Reader, big.NewInt(int64(len(ModernFingerprints))))
  	stopAt := int(bigInt.Int64())
-@@ -223,15 +272,12 @@ func init() {
+@@ -230,15 +279,12 @@ func init() {
  		}
  		i++
  	}

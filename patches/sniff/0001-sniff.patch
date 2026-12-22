@@ -1,4 +1,4 @@
-patches/sniff as one diff on XTLS/Xray-core ea4ba94 (ea4ba94)
+patches/sniff as one diff on XTLS/Xray-core v26.12.22 (cb0b20ee)
 after the series before it in apply-patches.sh. Written by regen-patches.sh.
 
 diff --git a/app/dispatcher/bittorrent_block_process_test.go b/app/dispatcher/bittorrent_block_process_test.go
@@ -616,7 +616,7 @@ index 00000000..23f147d6
 +	return port
 +}
 diff --git a/app/dispatcher/default.go b/app/dispatcher/default.go
-index 197dae30..0a5361da 100644
+index f7811abe..9720d5e9 100644
 --- a/app/dispatcher/default.go
 +++ b/app/dispatcher/default.go
 @@ -22,7 +22,12 @@ import (
@@ -675,7 +675,7 @@ index 197dae30..0a5361da 100644
  }
  
  func (d *DefaultDispatcher) sniff(ctx context.Context, cReader *cachedReader, metadataOnly bool, network net.Network) (SniffResult, error) {
-+	return sniffWith(ctx, cReader, metadataOnly, network, NewSniffer(ctx, d.fdns))
++	return sniffWith(ctx, cReader, metadataOnly, network, NewSniffer(d.fdns))
 +}
 +
 +// sniffWith runs the sniff loop with the given sniffers.
@@ -683,7 +683,7 @@ index 197dae30..0a5361da 100644
  	payload := buf.NewWithSize(32767)
  	defer payload.Release()
  
--	sniffer := NewSniffer(ctx, d.fdns)
+-	sniffer := NewSniffer(d.fdns)
 -
  	metaresult, metadataErr := sniffer.SniffMetadata(ctx)
  
@@ -796,71 +796,46 @@ index 00000000..6a20ef4e
 +	})
 +}
 diff --git a/app/dispatcher/fakednssniffer.go b/app/dispatcher/fakednssniffer.go
-index e8a00c3a..b7d5200d 100644
+index 4c0e901c..99cb1eed 100644
 --- a/app/dispatcher/fakednssniffer.go
 +++ b/app/dispatcher/fakednssniffer.go
-@@ -82,31 +82,44 @@ func newFakeDNSThenOthers(ctx context.Context, fakeDNSSniffer protocolSnifferWit
- ) { // nolint: unparam
- 	// ctx may be used in the future
- 	_ = ctx
--	return protocolSnifferWithMetadata{
--		protocolSniffer: func(ctx context.Context, bytes []byte) (SniffResult, error) {
--			ipAddressInRangeValue := &ipAddressInRangeOpt{}
--			ctx = context.WithValue(ctx, ipAddressInRange, ipAddressInRangeValue)
--			result, err := fakeDNSSniffer.protocolSniffer(ctx, bytes)
--			if err == nil {
--				return result, nil
--			}
--			if ipAddressInRangeValue.addressInRange != nil {
--				if *ipAddressInRangeValue.addressInRange {
--					for _, v := range others {
--						if v.metadataSniffer || bytes != nil {
--							if result, err := v.protocolSniffer(ctx, bytes); err == nil {
--								return DNSThenOthersSniffResult{domainName: result.Domain(), protocolOriginalName: result.Protocol()}, nil
--							}
-+	sniff := func(ctx context.Context, bytes []byte, datagrams [][]byte) (SniffResult, error) {
-+		ipAddressInRangeValue := &ipAddressInRangeOpt{}
-+		ctx = context.WithValue(ctx, ipAddressInRange, ipAddressInRangeValue)
-+		result, err := fakeDNSSniffer.protocolSniffer(ctx, bytes)
-+		if err == nil {
-+			return result, nil
-+		}
-+		if ipAddressInRangeValue.addressInRange != nil {
-+			if *ipAddressInRangeValue.addressInRange {
-+				for _, v := range others {
-+					if v.metadataSniffer || bytes != nil {
-+						var result SniffResult
-+						var err error
-+						// Sniffers that read a UDP flow datagram by datagram
-+						// get them apart here too, as SniffDatagrams gives them.
-+						if v.datagramSniffer != nil && len(datagrams) != 0 {
-+							result, err = v.datagramSniffer(ctx, bytes, datagrams)
-+						} else {
-+							result, err = v.protocolSniffer(ctx, bytes)
-+						}
-+						if err == nil {
-+							return DNSThenOthersSniffResult{domainName: result.Domain(), protocolOriginalName: result.Protocol()}, nil
- 						}
- 					}
--					return nil, common.ErrNoClue
+@@ -59,7 +59,7 @@ func (f DNSThenOthersSniffResult) Domain() string {
+ 
+ func newFakeDNSThenOthers(engine dns.FakeDNSEngine, others []protocolSnifferWithMetadata) protocolSnifferWithMetadata {
+ 	pool, _ := engine.(dns.FakeDNSEngineRev0)
+-	return protocolSnifferWithMetadata{protocolSniffer: func(ctx context.Context, payload []byte) (SniffResult, error) {
++	sniff := func(ctx context.Context, payload []byte, datagrams [][]byte) (SniffResult, error) {
+ 		outbounds := session.OutboundsFromContext(ctx)
+ 		target := outbounds[len(outbounds)-1].Target
+ 		if result, err := sniffFakeDNS(ctx, engine, target); err == nil {
+@@ -70,11 +70,26 @@ func newFakeDNSThenOthers(engine dns.FakeDNSEngine, others []protocolSnifferWith
+ 		}
+ 		for _, other := range others {
+ 			if other.metadataSniffer || payload != nil {
+-				if result, err := other.protocolSniffer(ctx, payload); err == nil {
++				var result SniffResult
++				var err error
++				// Sniffers that read a UDP flow datagram by datagram
++				// get them apart here too, as SniffDatagrams gives them.
++				if other.datagramSniffer != nil && len(datagrams) != 0 {
++					result, err = other.datagramSniffer(ctx, payload, datagrams)
++				} else {
++					result, err = other.protocolSniffer(ctx, payload)
++				}
++				if err == nil {
+ 					return DNSThenOthersSniffResult{domainName: result.Domain(), protocolOriginalName: result.Protocol()}, nil
  				}
--				errors.LogDebug(ctx, "ip address not in fake dns range, return as is")
- 				return nil, common.ErrNoClue
  			}
--			errors.LogWarning(ctx, "fake dns sniffer did not set address in range option, assume false.")
-+			errors.LogDebug(ctx, "ip address not in fake dns range, return as is")
- 			return nil, common.ErrNoClue
-+		}
-+		errors.LogWarning(ctx, "fake dns sniffer did not set address in range option, assume false.")
-+		return nil, common.ErrNoClue
+ 		}
+ 		return nil, common.ErrNoClue
+-	}}
 +	}
 +	return protocolSnifferWithMetadata{
-+		protocolSniffer: func(ctx context.Context, bytes []byte) (SniffResult, error) {
-+			return sniff(ctx, bytes, nil)
- 		},
++		protocolSniffer: func(ctx context.Context, payload []byte) (SniffResult, error) {
++			return sniff(ctx, payload, nil)
++		},
 +		datagramSniffer: sniff,
- 		metadataSniffer: false,
- 	}, nil
++	}
  }
 diff --git a/app/dispatcher/sniff_cache_bound_test.go b/app/dispatcher/sniff_cache_bound_test.go
 new file mode 100644
@@ -1114,7 +1089,7 @@ index 00000000..f7909bde
 +	}
 +}
 diff --git a/app/dispatcher/sniffer.go b/app/dispatcher/sniffer.go
-index e3c3fb0c..4acaf249 100644
+index 5367dab0..af7e6de5 100644
 --- a/app/dispatcher/sniffer.go
 +++ b/app/dispatcher/sniffer.go
 @@ -9,8 +9,10 @@ import (
@@ -1170,7 +1145,7 @@ index e3c3fb0c..4acaf249 100644
 +	return tracker, nil
 +}
 +
- func NewSniffer(ctx context.Context, fakeDNS dns.FakeDNSEngine) *Sniffer {
+ func NewSniffer(fakeDNS dns.FakeDNSEngine) *Sniffer {
  	ret := &Sniffer{
  		sniffer: []protocolSnifferWithMetadata{
 -			{func(c context.Context, b []byte) (SniffResult, error) { return http.SniffHTTP(b, c) }, false, net.Network_TCP},
@@ -1236,8 +1211,8 @@ index e3c3fb0c..4acaf249 100644
 +			},
  		},
  	}
- 	if sniffer, err := newFakeDNSSniffer(fakeDNS); err == nil {
-@@ -58,13 +140,26 @@ func NewSniffer(ctx context.Context, fakeDNS dns.FakeDNSEngine) *Sniffer {
+ 	if fakeDNS != nil {
+@@ -55,13 +137,26 @@ func NewSniffer(fakeDNS dns.FakeDNSEngine) *Sniffer {
  var errUnknownContent = errors.New("unknown content")
  
  func (s *Sniffer) Sniff(c context.Context, payload []byte, network net.Network) (SniffResult, error) {
@@ -1267,7 +1242,7 @@ index e3c3fb0c..4acaf249 100644
  			continue
 diff --git a/app/dispatcher/sniffer_bittorrent_validation_test.go b/app/dispatcher/sniffer_bittorrent_validation_test.go
 new file mode 100644
-index 00000000..3cddcb75
+index 00000000..c50aa7f2
 --- /dev/null
 +++ b/app/dispatcher/sniffer_bittorrent_validation_test.go
 @@ -0,0 +1,134 @@
@@ -1344,7 +1319,7 @@ index 00000000..3cddcb75
 +// therefore the router's protocol matcher.
 +func TestSniffTorrentTrafficThroughFullChain(t *testing.T) {
 +	t.Run("tcp handshake of a real client is routed as bittorrent", func(t *testing.T) {
-+		result, err := NewSniffer(snifferContext(), nil).Sniff(snifferContext(), vPeerHandshake(), net.Network_TCP)
++		result, err := NewSniffer(nil).Sniff(snifferContext(), vPeerHandshake(), net.Network_TCP)
 +		if err != nil {
 +			t.Fatalf("Sniff returned %v, want bittorrent", err)
 +		}
@@ -1358,7 +1333,7 @@ index 00000000..3cddcb75
 +	// it rides on. A tracker over HTTPS stays TLS.
 +	t.Run("http tracker announce is routed as bittorrent", func(t *testing.T) {
 +		request := "GET /announce?info_hash=x&peer_id=-qB4530-xk2f9amqbtt3&port=6881 HTTP/1.1\r\nHost: tracker.example.com\r\n\r\n"
-+		result, err := NewSniffer(snifferContext(), nil).Sniff(snifferContext(), []byte(request), net.Network_TCP)
++		result, err := NewSniffer(nil).Sniff(snifferContext(), []byte(request), net.Network_TCP)
 +		if err != nil {
 +			t.Fatalf("Sniff returned %v, want bittorrent", err)
 +		}
@@ -1369,14 +1344,14 @@ index 00000000..3cddcb75
 +
 +	t.Run("a page asking about announce is http", func(t *testing.T) {
 +		request := "GET /search?q=info_hash%3D+peer_id%3D HTTP/1.1\r\nHost: example.com\r\nReferer: https://example.com/?info_hash=1&peer_id=2\r\n\r\n"
-+		result, err := NewSniffer(snifferContext(), nil).Sniff(snifferContext(), []byte(request), net.Network_TCP)
++		result, err := NewSniffer(nil).Sniff(snifferContext(), []byte(request), net.Network_TCP)
 +		if err != nil || result.Protocol() == "bittorrent" {
 +			t.Fatalf("Sniff = %v, %v; want http", result, err)
 +		}
 +	})
 +
 +	t.Run("utp syn is routed as bittorrent", func(t *testing.T) {
-+		result, err := NewSniffer(snifferContext(), nil).Sniff(snifferContext(), vUTPSYN(), net.Network_UDP)
++		result, err := NewSniffer(nil).Sniff(snifferContext(), vUTPSYN(), net.Network_UDP)
 +		if err != nil {
 +			t.Fatalf("Sniff returned %v, want bittorrent", err)
 +		}
@@ -1386,7 +1361,7 @@ index 00000000..3cddcb75
 +	})
 +
 +	t.Run("dht query is routed as bittorrent", func(t *testing.T) {
-+		result, err := NewSniffer(snifferContext(), nil).Sniff(snifferContext(), vDHTGetPeers(), net.Network_UDP)
++		result, err := NewSniffer(nil).Sniff(snifferContext(), vDHTGetPeers(), net.Network_UDP)
 +		if err != nil {
 +			t.Fatalf("Sniff returned %v, want bittorrent", err)
 +		}
@@ -1396,7 +1371,7 @@ index 00000000..3cddcb75
 +	})
 +
 +	t.Run("udp tracker connect is routed as bittorrent", func(t *testing.T) {
-+		result, err := NewSniffer(snifferContext(), nil).Sniff(snifferContext(), vUDPTrackerConnect(), net.Network_UDP)
++		result, err := NewSniffer(nil).Sniff(snifferContext(), vUDPTrackerConnect(), net.Network_UDP)
 +		if err != nil {
 +			t.Fatalf("Sniff returned %v, want bittorrent", err)
 +		}
@@ -1504,10 +1479,10 @@ index 00000000..f8d0b9a4
 +}
 diff --git a/app/dispatcher/sniffer_fakedns_datagrams_test.go b/app/dispatcher/sniffer_fakedns_datagrams_test.go
 new file mode 100644
-index 00000000..bcac8ab5
+index 00000000..cb5d0fc6
 --- /dev/null
 +++ b/app/dispatcher/sniffer_fakedns_datagrams_test.go
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,44 @@
 +package dispatcher
 +
 +import (
@@ -1515,26 +1490,27 @@ index 00000000..bcac8ab5
 +	"context"
 +	"testing"
 +
-+	"github.com/xtls/xray-core/common"
++	"github.com/xtls/xray-core/app/dns/types"
++	"github.com/xtls/xray-core/common/net"
++	"github.com/xtls/xray-core/common/session"
 +)
++
++// poolWithoutDomains is a fake DNS engine whose pool covers every address and
++// which has no domain for any.
++type poolWithoutDomains struct{ dns.FakeDNSEngineRev0 }
++
++func (poolWithoutDomains) GetDomainFromFakeDNS(net.Address) string { return "" }
++func (poolWithoutDomains) IsIPInIPPool(net.Address) bool           { return true }
 +
 +// With "fakedns+others", a flow to a fake address the engine has no domain
 +// for is sniffed by the other sniffers through a wrapper, which must hand the
 +// sniffers that read datagrams apart the datagrams too: two uTP SYNs or a
 +// Discord request read in one batch are still told.
 +func TestFakeDNSThenOthersSniffsDatagramsApart(t *testing.T) {
-+	inRange := protocolSnifferWithMetadata{
-+		protocolSniffer: func(ctx context.Context, _ []byte) (SniffResult, error) {
-+			yes := true
-+			ctx.Value(ipAddressInRange).(*ipAddressInRangeOpt).addressInRange = &yes
-+			return nil, common.ErrNoClue
-+		},
-+		metadataSniffer: true,
-+	}
-+	wrapper, err := newFakeDNSThenOthers(context.Background(), inRange, defaultProtocolSniffers)
-+	if err != nil {
-+		t.Fatal(err)
-+	}
++	wrapper := newFakeDNSThenOthers(poolWithoutDomains{}, defaultProtocolSniffers)
++	ctx := session.ContextWithOutbounds(context.Background(), []*session.Outbound{{
++		Target: net.UDPDestination(net.ParseAddress("198.18.0.1"), 6881),
++	}})
 +	for name, tc := range map[string]struct {
 +		datagrams [][]byte
 +		protocol  string
@@ -1543,7 +1519,7 @@ index 00000000..bcac8ab5
 +		"Discord, then RTP": {[][]byte{discordIPDiscovery(), make([]byte, 60)}, "discordrtc"},
 +	} {
 +		t.Run(name, func(t *testing.T) {
-+			result, err := wrapper.datagramSniffer(context.Background(), bytes.Join(tc.datagrams, nil), tc.datagrams)
++			result, err := wrapper.datagramSniffer(ctx, bytes.Join(tc.datagrams, nil), tc.datagrams)
 +			others, ok := result.(DNSThenOthersSniffResult)
 +			if err != nil || !ok || others.protocolOriginalName != tc.protocol {
 +				t.Fatalf("sniffed %v, %v; want %s", result, err, tc.protocol)
@@ -1553,7 +1529,7 @@ index 00000000..bcac8ab5
 +}
 diff --git a/app/dispatcher/sniffer_helpers_test.go b/app/dispatcher/sniffer_helpers_test.go
 new file mode 100644
-index 00000000..090b7dca
+index 00000000..127f7778
 --- /dev/null
 +++ b/app/dispatcher/sniffer_helpers_test.go
 @@ -0,0 +1,92 @@
@@ -1573,7 +1549,7 @@ index 00000000..090b7dca
 +// The sniffer tests taken from Jolymmiles/Xray-core call its dispatcher by
 +// these names.
 +
-+// snifferContext is the sniffers' context; NewSniffer takes fake DNS apart.
++// snifferContext is the sniffers' context; NewSniffer takes the fake DNS engine.
 +func snifferContext() context.Context {
 +	return context.Background()
 +}
@@ -1583,7 +1559,7 @@ index 00000000..090b7dca
 +}
 +
 +func newSniffer(ctx context.Context) Sniffer {
-+	return *NewSniffer(ctx, nil)
++	return *NewSniffer(nil)
 +}
 +
 +func sniff(ctx context.Context, cReader *cachedReader, metadataOnly bool, network net.Network, s Sniffer) (SniffResult, error) {
@@ -1592,7 +1568,7 @@ index 00000000..090b7dca
 +
 +// defaultProtocolSniffers are the sniffers NewSniffer starts with, fake DNS
 +// aside.
-+var defaultProtocolSniffers = NewSniffer(snifferContext(), nil).sniffer
++var defaultProtocolSniffers = NewSniffer(nil).sniffer
 +
 +func tlsClientHello() []byte {
 +	client, server := stdnet.Pipe()
@@ -1994,7 +1970,7 @@ index 00000000..ec287653
 +}
 diff --git a/app/dispatcher/sniffer_tracker_test.go b/app/dispatcher/sniffer_tracker_test.go
 new file mode 100644
-index 00000000..5786dda6
+index 00000000..5eae22e0
 --- /dev/null
 +++ b/app/dispatcher/sniffer_tracker_test.go
 @@ -0,0 +1,124 @@
@@ -2015,7 +1991,7 @@ index 00000000..5786dda6
 +func TestSniffHTTPTrackerKeepsItsDomain(t *testing.T) {
 +	ctx := snifferContext()
 +	payload := []byte("GET /announce?info_hash=x&peer_id=y HTTP/1.1\r\nHost: tracker.example.com\r\n\r\n")
-+	result, err := NewSniffer(ctx, nil).Sniff(ctx, payload, net.Network_TCP)
++	result, err := NewSniffer(nil).Sniff(ctx, payload, net.Network_TCP)
 +	if err != nil {
 +		t.Fatal(err)
 +	}
@@ -2037,7 +2013,7 @@ index 00000000..5786dda6
 +		"/search?info_hash=abc&q=/scrape?",
 +	} {
 +		ctx := snifferContext()
-+		result, err := NewSniffer(ctx, nil).Sniff(ctx, []byte("GET "+path+" HTTP/1.1\r\nHost: example.com\r\n\r\n"), net.Network_TCP)
++		result, err := NewSniffer(nil).Sniff(ctx, []byte("GET "+path+" HTTP/1.1\r\nHost: example.com\r\n\r\n"), net.Network_TCP)
 +		if err != nil {
 +			t.Fatal(err)
 +		}
@@ -2067,7 +2043,7 @@ index 00000000..5786dda6
 +func TestSniffUTPKeepsDatagramBoundaries(t *testing.T) {
 +	ctx := snifferContext()
 +	syns := [][]byte{vUTPSYN(), vUTPSYN()}
-+	result, err := NewSniffer(ctx, nil).SniffDatagrams(ctx, bytes.Join(syns, nil), syns, net.Network_UDP)
++	result, err := NewSniffer(nil).SniffDatagrams(ctx, bytes.Join(syns, nil), syns, net.Network_UDP)
 +	if err != nil || result.Protocol() != "bittorrent" {
 +		t.Errorf("two SYN datagrams: %v, %v; want bittorrent", result, err)
 +	}
@@ -2075,7 +2051,7 @@ index 00000000..5786dda6
 +	header := make([]byte, 20)
 +	header[0] = 0x01 // ST_DATA, version 1
 +	split := [][]byte{header, vPeerHandshake()}
-+	result, err = NewSniffer(ctx, nil).SniffDatagrams(ctx, bytes.Join(split, nil), split, net.Network_UDP)
++	result, err = NewSniffer(nil).SniffDatagrams(ctx, bytes.Join(split, nil), split, net.Network_UDP)
 +	if err == nil && result.Protocol() == "bittorrent" {
 +		t.Error("uTP handshake assembled from two datagrams")
 +	}
@@ -2087,13 +2063,13 @@ index 00000000..5786dda6
 +func TestSniffLSDKeepsDatagramBoundaries(t *testing.T) {
 +	ctx := snifferContext()
 +	split := [][]byte{[]byte("BT-SEARCH * HTTP/1.1"), []byte("\r\n")}
-+	result, err := NewSniffer(ctx, nil).SniffDatagrams(ctx, bytes.Join(split, nil), split, net.Network_UDP)
++	result, err := NewSniffer(nil).SniffDatagrams(ctx, bytes.Join(split, nil), split, net.Network_UDP)
 +	if err == nil && result.Protocol() == "bittorrent" {
 +		t.Error("LSD request line assembled from two datagrams")
 +	}
 +	lsd := []byte("BT-SEARCH * HTTP/1.1\r\nHost: 239.192.152.143:6771\r\nPort: 6881\r\nInfohash: 9a813bef8f10a1c9e61ac4e9b70742cf338c2be2\r\n\r\n\r\n")
 +	whole := [][]byte{lsd, []byte("second datagram")}
-+	if result, err := NewSniffer(ctx, nil).SniffDatagrams(ctx, bytes.Join(whole, nil), whole, net.Network_UDP); err != nil || result.Protocol() != "bittorrent" {
++	if result, err := NewSniffer(nil).SniffDatagrams(ctx, bytes.Join(whole, nil), whole, net.Network_UDP); err != nil || result.Protocol() != "bittorrent" {
 +		t.Errorf("LSD announce, then a second datagram: %v, %v; want bittorrent", result, err)
 +	}
 +	for _, d := range [][]byte{[]byte("B"), []byte("BT-SEARCH * HTTP/1.1")} {
@@ -2124,7 +2100,7 @@ index 00000000..5786dda6
 +}
 diff --git a/app/dispatcher/sniffer_utp_datagrams_test.go b/app/dispatcher/sniffer_utp_datagrams_test.go
 new file mode 100644
-index 00000000..3774081b
+index 00000000..eda33b94
 --- /dev/null
 +++ b/app/dispatcher/sniffer_utp_datagrams_test.go
 @@ -0,0 +1,82 @@
@@ -2193,7 +2169,7 @@ index 00000000..3774081b
 +	ctx := snifferContext()
 +	first := append(vUTPSYN(), "data"...)
 +	datagrams := [][]byte{first, vUTPSYN()}
-+	result, err := NewSniffer(ctx, nil).SniffDatagrams(ctx, bytes.Join(datagrams, nil), datagrams, net.Network_UDP)
++	result, err := NewSniffer(nil).SniffDatagrams(ctx, bytes.Join(datagrams, nil), datagrams, net.Network_UDP)
 +	if err == nil && result.Protocol() == "bittorrent" {
 +		t.Fatal("SYN with data in its datagram classified as bittorrent")
 +	}
@@ -5279,6 +5255,34 @@ index 00000000..963edbc5
 +		}
 +	}
 +}
+diff --git a/common/protocol/tls/cert/ca.crt b/common/protocol/tls/cert/ca.crt
+new file mode 100644
+index 00000000..0a49f23f
+--- /dev/null
++++ b/common/protocol/tls/cert/ca.crt
+@@ -0,0 +1,11 @@
++-----BEGIN CERTIFICATE-----
++MIIBqTCCAU+gAwIBAgIQGG+B75m4f59CTogGnzRX0zAKBggqhkjOPQQDAjAqMREw
++DwYDVQQKEwhYcmF5IEluYzEVMBMGA1UEAxMMWHJheSBSb290IENBMB4XDTI2MTIy
++MjE0NDY0MFoXDTI2MTIyMjE4NDY0MFowKjERMA8GA1UEChMIWHJheSBJbmMxFTAT
++BgNVBAMTDFhyYXkgUm9vdCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABHaM
++YWDLvfjTXc9vkRqMFIAmF3zSdSTltjUseyErlwppR4gi6FWU4Pf8cHlIJnG+N9MS
++TAeEjzCrnHK0K9AhqOWjVzBVMA4GA1UdDwEB/wQEAwICpDATBgNVHSUEDDAKBggr
++BgEFBQcDATAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBRhs3dTn/cjFu3jKTkL
++ggyXZWD+JjAKBggqhkjOPQQDAgNIADBFAiAvRG0MkdheGGHrPkjKbvjeotVZ9Uwi
++64A83BPRAEycrAIhAMsM9Ma4o1bEzfs16Op0ojJuMOom4+FtFgG6DViswiMe
++-----END CERTIFICATE-----
+diff --git a/common/protocol/tls/cert/ca.key b/common/protocol/tls/cert/ca.key
+new file mode 100644
+index 00000000..7ccd5417
+--- /dev/null
++++ b/common/protocol/tls/cert/ca.key
+@@ -0,0 +1,5 @@
++-----BEGIN RSA PRIVATE KEY-----
++MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgU2biFLxX9hrQ7RKf
++cu3YCTvSJXic7c8O1JiT27zp2i+hRANCAAR2jGFgy734013Pb5EajBSAJhd80nUk
++5bY1LHshK5cKaUeIIuhVlOD3/HB5SCZxvjfTEkwHhI8wq5xytCvQIajl
++-----END RSA PRIVATE KEY-----
 diff --git a/common/protocol/tls/sniff.go b/common/protocol/tls/sniff.go
 index 5b5b6520..23b0bf1e 100644
 --- a/common/protocol/tls/sniff.go

@@ -1,11 +1,19 @@
-patches/close as one diff on XTLS/Xray-core ea4ba94 (ea4ba94)
+patches/close as one diff on XTLS/Xray-core v26.12.22 (cb0b20ee)
 after the series before it in apply-patches.sh. Written by regen-patches.sh.
 
 diff --git a/proxy/dokodemo/dokodemo.go b/proxy/dokodemo/dokodemo.go
-index 68c557a6..8b491fbb 100644
+index 951cb19d..fd42a58e 100644
 --- a/proxy/dokodemo/dokodemo.go
 +++ b/proxy/dokodemo/dokodemo.go
-@@ -153,7 +153,7 @@ func (d *DokodemoDoor) Process(ctx context.Context, network net.Network, conn st
+@@ -17,6 +17,7 @@ import (
+ 	"github.com/xtls/xray-core/common/protocol"
+ 	"github.com/xtls/xray-core/common/session"
+ 	"github.com/xtls/xray-core/core/runtime"
++	"github.com/xtls/xray-core/proxy"
+ 	"github.com/xtls/xray-core/transport/internet/stat"
+ 	"github.com/xtls/xray-core/transport/internet/tls"
+ )
+@@ -170,7 +171,7 @@ func (d *DokodemoDoor) Process(ctx context.Context, network net.Network, conn st
  
  	var writer buf.Writer
  	if network == net.Network_TCP {
@@ -15,10 +23,10 @@ index 68c557a6..8b491fbb 100644
  		// if we are in TPROXY mode, use linux's udp forging functionality
  		if !destinationOverridden {
 diff --git a/proxy/freedom/freedom.go b/proxy/freedom/freedom.go
-index a352914c..76809f1a 100644
+index e163b1d4..77cd24fb 100644
 --- a/proxy/freedom/freedom.go
 +++ b/proxy/freedom/freedom.go
-@@ -476,6 +476,10 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link, dialer internet.D
+@@ -476,6 +476,10 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
  		if err := buf.Copy(input, writer, buf.UpdateActivity(timer)); err != nil {
  			return errors.New("failed to process request").Base(err)
  		}
@@ -30,10 +38,10 @@ index a352914c..76809f1a 100644
  		return nil
  	}
 diff --git a/proxy/http/server.go b/proxy/http/server.go
-index b4b5025a..37e7c67b 100644
+index d38d6f0d..f1478dd7 100644
 --- a/proxy/http/server.go
 +++ b/proxy/http/server.go
-@@ -190,7 +190,7 @@ func (s *Server) handleConnect(ctx context.Context, _ *http.Request, buffer *buf
+@@ -191,7 +191,7 @@ func (s *Server) handleConnect(ctx context.Context, _ *http.Request, buffer *buf
  	if err := dispatcher.DispatchLink(
  		ctx, dest, &buf.Link{
  			Reader: reader,
@@ -43,10 +51,10 @@ index b4b5025a..37e7c67b 100644
  	); err != nil {
  		return errors.New("failed to dispatch request").Base(err)
 diff --git a/proxy/proxy.go b/proxy/proxy.go
-index 3476d984..297e2304 100644
+index cb5314dd..87d91b9b 100644
 --- a/proxy/proxy.go
 +++ b/proxy/proxy.go
-@@ -819,3 +819,38 @@ func IsRAWTransportWithoutSecurity(conn stat.Connection) bool {
+@@ -825,3 +825,38 @@ func IsRAWTransportWithoutSecurity(conn stat.Connection) bool {
  	_, ok3 := iConn.(*internet.UnixConnWrapper)
  	return ok1 || ok2 || ok3
  }
@@ -86,7 +94,7 @@ index 3476d984..297e2304 100644
 +	return CloseWriteRAW(w.conn)
 +}
 diff --git a/proxy/socks/server.go b/proxy/socks/server.go
-index a45a21a8..4936ce13 100644
+index 8f1bacd1..de41c95e 100644
 --- a/proxy/socks/server.go
 +++ b/proxy/socks/server.go
 @@ -154,7 +154,7 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
@@ -100,7 +108,7 @@ index a45a21a8..4936ce13 100644
  			return errors.New("failed to dispatch request").Base(err)
 diff --git a/testing/scenarios/halfclose_test.go b/testing/scenarios/halfclose_test.go
 new file mode 100644
-index 00000000..004e21a9
+index 00000000..1c24b03c
 --- /dev/null
 +++ b/testing/scenarios/halfclose_test.go
 @@ -0,0 +1,221 @@
@@ -209,7 +217,7 @@ index 00000000..004e21a9
 +		Outbound: []*core.OutboundHandlerConfig{
 +			{
 +				ProxySettings: serial.ToTypedMessage(&freedom.Config{
-+					FinalRules: []*freedom.FinalRuleConfig{{Action: freedom.RuleAction_Allow}},
++					Firewall: []*freedom.FirewallConfig{{Action: freedom.RuleAction_Allow}},
 +				}),
 +			},
 +		},
@@ -566,10 +574,10 @@ index 00000000..a26e73c9
 +	}
 +}
 diff --git a/transport/internet/httpupgrade/dialer.go b/transport/internet/httpupgrade/dialer.go
-index a853633f..9361d964 100644
+index 53eb45cc..8003355a 100644
 --- a/transport/internet/httpupgrade/dialer.go
 +++ b/transport/internet/httpupgrade/dialer.go
-@@ -79,10 +79,17 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
+@@ -73,10 +73,17 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
  		if fingerprint := tls.GetFingerprint(tConfig.Fingerprint); fingerprint != nil {
  			conn = tls.UClient(pconn, tlsConfig, fingerprint)
  			if err := conn.(*tls.UConn).WebsocketHandshakeContext(ctx); err != nil {
@@ -590,7 +598,7 @@ index a853633f..9361d964 100644
  	} else {
 diff --git a/transport/internet/httpupgrade/handshake_bound_test.go b/transport/internet/httpupgrade/handshake_bound_test.go
 new file mode 100644
-index 00000000..58ae729e
+index 00000000..b06b84db
 --- /dev/null
 +++ b/transport/internet/httpupgrade/handshake_bound_test.go
 @@ -0,0 +1,218 @@
@@ -782,7 +790,7 @@ index 00000000..58ae729e
 +func TestDialUnsafeFingerprintUpgrades(t *testing.T) {
 +	streamSettings := tlsSettings("unsafe")
 +	listenPort := tcp.PickPort()
-+	listen, err := ListenHTTPUpgrade(context.Background(), net.LocalHostIP, listenPort, streamSettings, func(conn stat.Connection) {
++	listen, err := ListenHTTPUpgrade(context.Background(), net.LocalHostIP, listenPort, streamSettings, func(_ context.Context, conn stat.Connection) {
 +		go func() {
 +			defer conn.Close()
 +			b := make([]byte, 4)
@@ -812,11 +820,169 @@ index 00000000..58ae729e
 +		t.Fatalf("read %q, %v; want the echo", b, err)
 +	}
 +}
+diff --git a/transport/internet/raw/dialer.go b/transport/internet/raw/dialer.go
+index 5fdd3468..e855342d 100644
+--- a/transport/internet/raw/dialer.go
++++ b/transport/internet/raw/dialer.go
+@@ -75,6 +75,7 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
+ 			err = conn.(*tls.Conn).HandshakeContext(ctx)
+ 		}
+ 		if err != nil {
++			conn.Close()
+ 			if isFromMitmVerify {
+ 				return nil, errors.New("MITM freedom RAW TLS: failed to verify Domain Fronting certificate from " + mitmServerName).Base(err)
+ 			}
+diff --git a/transport/internet/raw/handshake_close_test.go b/transport/internet/raw/handshake_close_test.go
+new file mode 100644
+index 00000000..de88ba7c
+--- /dev/null
++++ b/transport/internet/raw/handshake_close_test.go
+@@ -0,0 +1,140 @@
++package raw_test
++
++import (
++	"context"
++	"crypto/ecdh"
++	"crypto/rand"
++	"io"
++	gonet "net"
++	"runtime/debug"
++	"testing"
++	"time"
++
++	"github.com/xtls/xray-core/common/net"
++	"github.com/xtls/xray-core/common/protocol/tls/cert"
++	"github.com/xtls/xray-core/transport/internet"
++	"github.com/xtls/xray-core/transport/internet/httpupgrade"
++	"github.com/xtls/xray-core/transport/internet/raw"
++	"github.com/xtls/xray-core/transport/internet/reality"
++	"github.com/xtls/xray-core/transport/internet/splithttp"
++	"github.com/xtls/xray-core/transport/internet/tls"
++	"github.com/xtls/xray-core/transport/internet/websocket"
++)
++
++// fakeServer accepts connections, takes the ClientHello and answers with
++// reply, or nothing. It reports when the client closes a connection.
++func fakeServer(t *testing.T, reply string) (net.Port, <-chan struct{}) {
++	t.Helper()
++	ln, err := gonet.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { ln.Close() })
++	closed := make(chan struct{}, 8)
++	go func() {
++		for {
++			c, err := ln.Accept()
++			if err != nil {
++				return
++			}
++			go func() {
++				defer c.Close()
++				if reply != "" {
++					c.Read(make([]byte, 4096))
++					c.Write([]byte(reply))
++				}
++				io.Copy(io.Discard, c) // until the client closes
++				closed <- struct{}{}
++			}()
++		}
++	}()
++	return net.Port(ln.Addr().(*gonet.TCPAddr).Port), closed
++}
++
++// A dial whose TLS or REALITY handshake fails closes its connection instead
++// of leaving it to the garbage collector, also when the server answers with
++// something other than TLS, as a block page does.
++func TestDialClosesTheConnectionOfAFailedHandshake(t *testing.T) {
++	// Keep the finalizers of a lost connection from closing it for the test.
++	defer debug.SetGCPercent(debug.SetGCPercent(-1))
++
++	ct, ctHash := cert.MustGenerate(nil, cert.CommonName("localhost"))
++	key, err := ecdh.X25519().GenerateKey(rand.Reader)
++	if err != nil {
++		t.Fatal(err)
++	}
++	securities := []struct {
++		name     string
++		typ      string
++		settings any
++	}{
++		{"uTLS", "tls", &tls.Config{
++			Certificate:          []*tls.Certificate{tls.ParseCertificate(ct)},
++			PinnedPeerCertSha256: [][]byte{ctHash[:]},
++		}},
++		{"crypto/tls", "tls", &tls.Config{
++			Certificate:          []*tls.Certificate{tls.ParseCertificate(ct)},
++			PinnedPeerCertSha256: [][]byte{ctHash[:]},
++			Fingerprint:          "unsafe",
++		}},
++		{"REALITY", "reality", &reality.Config{
++			ServerName:  "example.com",
++			PublicKey:   key.PublicKey().Bytes(),
++			Fingerprint: "chrome",
++		}},
++	}
++	transports := []struct {
++		name      string
++		settings  any
++		newDialer internet.NewDialerFunc
++		reality   bool
++	}{
++		{"raw", &raw.Config{}, internet.DialerFromFunc(raw.Dial), true},
++		{"websocket", &websocket.Config{}, internet.DialerFromFunc(websocket.Dial), false},
++		{"httpupgrade", &httpupgrade.Config{}, internet.DialerFromFunc(httpupgrade.Dial), false},
++		{"xhttp", &splithttp.Config{Path: "x"}, splithttp.NewDialer, true},
++	}
++	answers := []struct{ name, reply string }{
++		{"no answer", ""},
++		{"HTTP instead", "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"},
++	}
++	for _, transport := range transports {
++		for _, security := range securities {
++			if security.typ == "reality" && !transport.reality {
++				continue
++			}
++			for _, answer := range answers {
++				t.Run(transport.name+", "+security.name+", "+answer.name, func(t *testing.T) {
++					port, closed := fakeServer(t, answer.reply)
++					streamSettings := &internet.MemoryStreamConfig{
++						ProtocolName:     transport.name,
++						ProtocolSettings: transport.settings,
++						SecurityType:     security.typ,
++						SecuritySettings: security.settings,
++					}
++					ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
++					defer cancel()
++					dialer, err := transport.newDialer(context.Background(), streamSettings)
++					if err != nil {
++						t.Fatal(err)
++					}
++					conn, err := dialer.Dial(ctx, net.TCPDestination(net.DomainAddress("localhost"), port))
++					if err == nil {
++						// XHTTP dials lazily: its handshake runs on the first read.
++						conn.SetReadDeadline(time.Now().Add(time.Second))
++						_, err = conn.Read(make([]byte, 1))
++						conn.Close()
++						if err == nil {
++							t.Fatal("read through a failed handshake succeeded")
++						}
++					}
++					select {
++					case <-closed:
++					case <-time.After(2 * time.Second):
++						t.Fatalf("the connection of the failed handshake is still open: %v", err)
++					}
++				})
++			}
++		}
++	}
++}
 diff --git a/transport/internet/reality/reality.go b/transport/internet/reality/reality.go
-index 2befcea1..605fc16e 100644
+index b7a84fc3..b49ef03f 100644
 --- a/transport/internet/reality/reality.go
 +++ b/transport/internet/reality/reality.go
-@@ -157,6 +157,7 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
+@@ -150,6 +150,7 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
  	uConn.ServerName = utlsConfig.ServerName
  	fingerprint := tls.GetFingerprint(config.Fingerprint)
  	if fingerprint == nil {
@@ -824,7 +990,7 @@ index 2befcea1..605fc16e 100644
  		return nil, errors.New("REALITY: failed to get fingerprint")
  	}
  	uConn.UConn = utls.UClient(c, utlsConfig, *fingerprint)
-@@ -180,6 +181,7 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
+@@ -173,6 +174,7 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
  		}
  		publicKey, err := ecdh.X25519().NewPublicKey(config.PublicKey)
  		if err != nil {
@@ -832,7 +998,7 @@ index 2befcea1..605fc16e 100644
  			return nil, errors.New("REALITY: nil publicKey").Base(err)
  		}
  		ecdhe := uConn.HandshakeState.State13.KeyShareKeys.Ecdhe
-@@ -187,12 +189,15 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
+@@ -180,12 +182,15 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
  			ecdhe = uConn.HandshakeState.State13.KeyShareKeys.MlkemEcdhe
  		}
  		if ecdhe == nil {
@@ -848,20 +1014,20 @@ index 2befcea1..605fc16e 100644
  			return nil, errors.New("REALITY: nil authKey").Base(err)
  		}
  		aead := crypto.NewAesGcm(uConn.AuthKey)
-@@ -203,6 +208,7 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
- 		copy(hello.Raw[39:], hello.SessionId)
+@@ -197,6 +202,7 @@ func UClient(c net.Conn, config *Config, ctx context.Context, dest net.Destinati
  	}
- 	if err := uConn.HandshakeContext(ctx); err != nil {
+ 	handshake := tls.UConn{UConn: uConn.UConn}
+ 	if err := handshake.HandshakeContext(ctx); err != nil {
 +		uConn.Close()
  		return nil, err
  	}
  	if config.Show {
 diff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splithttp/dialer.go
-index 6856df1e..e7c26916 100644
+index bc26d092..ac95d88b 100644
 --- a/transport/internet/splithttp/dialer.go
 +++ b/transport/internet/splithttp/dialer.go
-@@ -98,6 +98,11 @@ func decideHTTPVersion(tlsConfig *tls.Config, realityConfig *reality.Config) str
- 	return "2"
+@@ -136,6 +136,11 @@ func decideHTTPVersion(tlsConfig *tls.Config, realityConfig *reality.Config) str
+ 	return "auto"
  }
  
 +// handshakeTimeout bounds a client's TLS or REALITY handshake: one
@@ -869,10 +1035,10 @@ index 6856df1e..e7c26916 100644
 +// dial.
 +const handshakeTimeout = 10 * time.Second
 +
- func createHTTPClient(dest net.Destination, streamSettings *internet.MemoryStreamConfig) DialerClient {
+ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig, h2Config *http.HTTP2Config) DialerClient {
  	tlsConfig := tls.ConfigFromStreamSettings(streamSettings)
  	realityConfig := reality.ConfigFromStreamSettings(streamSettings)
-@@ -127,18 +132,39 @@ func createHTTPClient(dest net.Destination, streamSettings *internet.MemoryStrea
+@@ -159,8 +164,23 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
  			return nil, err
  		}
  
@@ -897,26 +1063,22 @@ index 6856df1e..e7c26916 100644
  		}
  
  		if gotlsConfig != nil {
- 			if fingerprint := tls.GetFingerprint(tlsConfig.Fingerprint); fingerprint != nil {
- 				conn = tls.UClient(conn, gotlsConfig, fingerprint)
- 				if err := conn.(*tls.UConn).HandshakeContext(ctxInner); err != nil {
--					return nil, err
-+					conn.Close()
-+					return nil, handshakeError(err)
- 				}
+@@ -169,11 +189,9 @@ func createHTTPClient(parentCtx context.Context, dest net.Destination, streamSet
  			} else {
--				conn = tls.Client(conn, gotlsConfig)
-+				tlsConn := tls.Client(conn, gotlsConfig).(*tls.Conn)
-+				if err := tlsConn.HandshakeContext(ctxInner); err != nil {
-+					tlsConn.Close()
-+					return nil, handshakeError(err)
-+				}
-+				conn = tlsConn
+ 				conn = tls.Client(conn, gotlsConfig)
+ 			}
+-			handshakeCtx, cancel := context.WithTimeout(ctxInner, 10*time.Second)
+-			defer cancel()
+-			if err := conn.(tls.Interface).HandshakeContext(handshakeCtx); err != nil {
++			if err := conn.(tls.Interface).HandshakeContext(ctxInner); err != nil {
+ 				_ = conn.Close()
+-				return nil, err
++				return nil, handshakeError(err)
  			}
  		}
  
 diff --git a/transport/internet/splithttp/splithttp_test.go b/transport/internet/splithttp/splithttp_test.go
-index 434108f9..3b982425 100644
+index 828173d4..4a1b5d52 100644
 --- a/transport/internet/splithttp/splithttp_test.go
 +++ b/transport/internet/splithttp/splithttp_test.go
 @@ -3,11 +3,13 @@ package splithttp_test
@@ -944,8 +1106,8 @@ index 434108f9..3b982425 100644
 +	"google.golang.org/protobuf/proto"
  )
  
- func Test_ListenXHAndDial(t *testing.T) {
-@@ -127,6 +131,14 @@ func TestDialWithRemoteAddr(t *testing.T) {
+ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig) (stat.Connection, error) {
+@@ -137,6 +141,14 @@ func TestDialWithRemoteAddr(t *testing.T) {
  }
  
  func Test_ListenXHAndDial_TLS(t *testing.T) {
@@ -960,15 +1122,15 @@ index 434108f9..3b982425 100644
  	if runtime.GOARCH == "arm64" {
  		return
  	}
-@@ -146,6 +158,7 @@ func Test_ListenXHAndDial_TLS(t *testing.T) {
+@@ -156,6 +168,7 @@ func Test_ListenXHAndDial_TLS(t *testing.T) {
  		SecuritySettings: &tls.Config{
  			Certificate:          []*tls.Certificate{tls.ParseCertificate(ct)},
  			PinnedPeerCertSha256: [][]byte{ctHash[:]},
 +			Fingerprint:          fingerprint,
  		},
  	}
- 	listen, err := ListenXH(context.Background(), net.LocalHostIP, listenPort, streamSettings, func(conn stat.Connection) {
-@@ -167,6 +180,7 @@ func Test_ListenXHAndDial_TLS(t *testing.T) {
+ 	listen, err := ListenXH(context.Background(), net.LocalHostIP, listenPort, streamSettings, func(_ context.Context, conn stat.Connection) {
+@@ -177,6 +190,7 @@ func Test_ListenXHAndDial_TLS(t *testing.T) {
  
  	conn, err := Dial(context.Background(), net.TCPDestination(net.DomainAddress("localhost"), listenPort), streamSettings)
  	common.Must(err)
@@ -976,7 +1138,7 @@ index 434108f9..3b982425 100644
  
  	_, err = conn.Write([]byte("Test connection 1"))
  	common.Must(err)
-@@ -599,3 +613,99 @@ func Test_ServerMaxHeaderBytes(t *testing.T) {
+@@ -609,3 +623,99 @@ func Test_ServerMaxHeaderBytes(t *testing.T) {
  		t.Fatalf("oversized header status = %d, want 431", resp.StatusCode)
  	}
  }
@@ -1074,159 +1236,6 @@ index 434108f9..3b982425 100644
 +		}
 +	case <-time.After(15 * time.Second):
 +		t.Fatal("dial still waits on a handshake blackholed after ClientHello")
-+	}
-+}
-diff --git a/transport/internet/tcp/dialer.go b/transport/internet/tcp/dialer.go
-index 4c29aad1..ba4d1607 100644
---- a/transport/internet/tcp/dialer.go
-+++ b/transport/internet/tcp/dialer.go
-@@ -81,6 +81,7 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
- 			err = conn.(*tls.Conn).HandshakeContext(ctx)
- 		}
- 		if err != nil {
-+			conn.Close()
- 			if isFromMitmVerify {
- 				return nil, errors.New("MITM freedom RAW TLS: failed to verify Domain Fronting certificate from " + mitmServerName).Base(err)
- 			}
-diff --git a/transport/internet/tcp/handshake_close_test.go b/transport/internet/tcp/handshake_close_test.go
-new file mode 100644
-index 00000000..92f9d9d9
---- /dev/null
-+++ b/transport/internet/tcp/handshake_close_test.go
-@@ -0,0 +1,135 @@
-+package tcp_test
-+
-+import (
-+	"context"
-+	"crypto/ecdh"
-+	"crypto/rand"
-+	"io"
-+	gonet "net"
-+	"runtime/debug"
-+	"testing"
-+	"time"
-+
-+	"github.com/xtls/xray-core/common/net"
-+	"github.com/xtls/xray-core/common/protocol/tls/cert"
-+	"github.com/xtls/xray-core/transport/internet"
-+	"github.com/xtls/xray-core/transport/internet/httpupgrade"
-+	"github.com/xtls/xray-core/transport/internet/reality"
-+	"github.com/xtls/xray-core/transport/internet/splithttp"
-+	"github.com/xtls/xray-core/transport/internet/tcp"
-+	"github.com/xtls/xray-core/transport/internet/tls"
-+	"github.com/xtls/xray-core/transport/internet/websocket"
-+)
-+
-+// fakeServer accepts connections, takes the ClientHello and answers with
-+// reply, or nothing. It reports when the client closes a connection.
-+func fakeServer(t *testing.T, reply string) (net.Port, <-chan struct{}) {
-+	t.Helper()
-+	ln, err := gonet.Listen("tcp", "127.0.0.1:0")
-+	if err != nil {
-+		t.Fatal(err)
-+	}
-+	t.Cleanup(func() { ln.Close() })
-+	closed := make(chan struct{}, 8)
-+	go func() {
-+		for {
-+			c, err := ln.Accept()
-+			if err != nil {
-+				return
-+			}
-+			go func() {
-+				defer c.Close()
-+				if reply != "" {
-+					c.Read(make([]byte, 4096))
-+					c.Write([]byte(reply))
-+				}
-+				io.Copy(io.Discard, c) // until the client closes
-+				closed <- struct{}{}
-+			}()
-+		}
-+	}()
-+	return net.Port(ln.Addr().(*gonet.TCPAddr).Port), closed
-+}
-+
-+// A dial whose TLS or REALITY handshake fails closes its connection instead
-+// of leaving it to the garbage collector, also when the server answers with
-+// something other than TLS, as a block page does.
-+func TestDialClosesTheConnectionOfAFailedHandshake(t *testing.T) {
-+	// Keep the finalizers of a lost connection from closing it for the test.
-+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
-+
-+	ct, ctHash := cert.MustGenerate(nil, cert.CommonName("localhost"))
-+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
-+	if err != nil {
-+		t.Fatal(err)
-+	}
-+	securities := []struct {
-+		name     string
-+		typ      string
-+		settings any
-+	}{
-+		{"uTLS", "tls", &tls.Config{
-+			Certificate:          []*tls.Certificate{tls.ParseCertificate(ct)},
-+			PinnedPeerCertSha256: [][]byte{ctHash[:]},
-+		}},
-+		{"crypto/tls", "tls", &tls.Config{
-+			Certificate:          []*tls.Certificate{tls.ParseCertificate(ct)},
-+			PinnedPeerCertSha256: [][]byte{ctHash[:]},
-+			Fingerprint:          "unsafe",
-+		}},
-+		{"REALITY", "reality", &reality.Config{
-+			ServerName:  "example.com",
-+			PublicKey:   key.PublicKey().Bytes(),
-+			Fingerprint: "chrome",
-+		}},
-+	}
-+	transports := []struct {
-+		name     string
-+		settings any
-+		reality  bool
-+	}{
-+		{"tcp", &tcp.Config{}, true},
-+		{"websocket", &websocket.Config{}, false},
-+		{"httpupgrade", &httpupgrade.Config{}, false},
-+		{"splithttp", &splithttp.Config{Path: "x"}, true},
-+	}
-+	answers := []struct{ name, reply string }{
-+		{"no answer", ""},
-+		{"HTTP instead", "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"},
-+	}
-+	for _, transport := range transports {
-+		for _, security := range securities {
-+			if security.typ == "reality" && !transport.reality {
-+				continue
-+			}
-+			for _, answer := range answers {
-+				t.Run(transport.name+", "+security.name+", "+answer.name, func(t *testing.T) {
-+					port, closed := fakeServer(t, answer.reply)
-+					streamSettings := &internet.MemoryStreamConfig{
-+						ProtocolName:     transport.name,
-+						ProtocolSettings: transport.settings,
-+						SecurityType:     security.typ,
-+						SecuritySettings: security.settings,
-+					}
-+					ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-+					defer cancel()
-+					conn, err := internet.Dial(ctx, net.TCPDestination(net.DomainAddress("localhost"), port), streamSettings)
-+					if err == nil {
-+						// XHTTP dials lazily: its handshake runs on the first read.
-+						conn.SetReadDeadline(time.Now().Add(time.Second))
-+						_, err = conn.Read(make([]byte, 1))
-+						conn.Close()
-+						if err == nil {
-+							t.Fatal("read through a failed handshake succeeded")
-+						}
-+					}
-+					select {
-+					case <-closed:
-+					case <-time.After(2 * time.Second):
-+						t.Fatalf("the connection of the failed handshake is still open: %v", err)
-+					}
-+				})
-+			}
-+		}
 +	}
 +}
 diff --git a/transport/internet/tls/config.go b/transport/internet/tls/config.go
@@ -1443,10 +1452,10 @@ index 7265ed27..0699d5bb 100644
  	c := &Config{}
  
 diff --git a/transport/internet/websocket/dialer.go b/transport/internet/websocket/dialer.go
-index afbd57fb..3c569c16 100644
+index bc100998..95ff3e69 100644
 --- a/transport/internet/websocket/dialer.go
 +++ b/transport/internet/websocket/dialer.go
-@@ -85,6 +85,7 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
+@@ -73,6 +73,7 @@ func dialWebSocket(ctx context.Context, dest net.Destination, streamSettings *in
  				// TLS and apply the handshake
  				cn := tls.UClient(pconn, tlsConfig, fingerprint).(*tls.UConn)
  				if err := cn.WebsocketHandshakeContext(ctx); err != nil {

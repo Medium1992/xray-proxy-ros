@@ -129,7 +129,8 @@ iface_ip=$(ip -4 -o addr show dev "$iface" scope global | awk '{print $4}' | cut
 gateway=$(ip route show default dev "$iface" | awk '{print $3; exit}')
 
 urldecode() {
-    printf '%b' "$(printf '%s' "$1" | sed 's/%/\\x/g')"
+    # Декодируются только %XX: одиночный % и обратная косая черта остаются собой.
+    printf '%b' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')"
 }
 
 querydecode() {
@@ -322,11 +323,25 @@ parse() {
     [ "$PROTOCOL" = "hysteria2+realm+http" ] && XRAY_PROTOCOL="hysteria"
     [ "$PROTOCOL" = "wg" ] && XRAY_PROTOCOL="wireguard"
     if [ "$PROTOCOL" != "vmess" ]; then
-        CREDS="${LINK_NOPATH%@*}"
-        REST="${LINK_NOPATH##*@}"
+        # Адрес отделяется до первого "?": в параметрах тоже бывают "@" и "?".
+        LINK_BODY="${LINK_NOPATH%%\?*}"
+        case "$PROTOCOL:$LINK_BODY" in
+            *@*)
+                CREDS="${LINK_BODY%@*}"
+                REST="${LINK_BODY##*@}${LINK_NOPATH#"$LINK_BODY"}"
+                ;;
+            ss:*)
+                CREDS="$LINK_NOPATH"
+                REST="$LINK_NOPATH"
+                ;;
+            *)
+                CREDS="${LINK_NOPATH%@*}"
+                REST="${LINK_NOPATH##*@}"
+                ;;
+        esac
 
         if [ "$PROTOCOL" = "ss" ] && [ "$CREDS" = "$REST" ]; then
-            ORIG_QUERY="$(printf '%s' "$LINK_NOPATH" | cut -s -d'?' -f2)"
+            ORIG_QUERY="$(printf '%s' "$LINK_NOPATH" | cut -s -d'?' -f2-)"
             SS_BODY="$(printf '%s' "$LINK_NOPATH" | cut -d'?' -f1)"
             SS_FULL_DECODED="$(printf '%s' "$(b64_normalize "$SS_BODY")" | base64 -d 2>/dev/null || true)"
             if printf '%s' "$SS_FULL_DECODED" | grep -q '@'; then
@@ -337,7 +352,7 @@ parse() {
         fi
 
         HOSTPORT="$(printf '%s' "$REST" | cut -d'?' -f1 | cut -d'/' -f1)"
-        QUERY="$(printf '%s' "$REST" | cut -s -d'?' -f2)"
+        QUERY="$(printf '%s' "$REST" | cut -s -d'?' -f2-)"
         QUERY="$(printf '%s' "$QUERY" | cut -d'#' -f1)"
 
         case "$HOSTPORT" in
@@ -458,6 +473,7 @@ parse() {
     VMESS_SECURITY="auto"
     VMESS_UUID=""
     VMESS_LEVEL="0"
+    VMESS_HEADER_TYPE=""
 
     WG_SECRET_KEY=""
     WG_PUBLIC_KEY=""
@@ -474,7 +490,9 @@ parse() {
             UUID="$CREDS"
             ;;
         trojan)
-            PASSWORD="$CREDS"
+            PASSWORD="$(urldecode "$CREDS")"
+            # Ссылки Trojan обычно без security=: протокол сам подразумевает TLS.
+            SECURITY=""
             ;;
         ss)
             # SIP002 допускает userinfo без base64 (method:password, обычно для 2022-*);
@@ -590,13 +608,24 @@ parse() {
             XHTTP_MODE="${VMESS_MODE:-$VMESS_HEADER_TYPE}"
             XHTTP_EXTRA="$(json_value_or_empty_object "$VMESS_EXTRA")"
             XHTTP_USED=true
+        elif [ "$NETWORK" = "h2" ] || [ "$NETWORK" = "http" ]; then
+            XHTTP_PATH="$WS_PATH"
+            XHTTP_HOST="$(trim "${WS_HOST%%,*}")"
+            XHTTP_USED=true
+        elif [ "$NETWORK" = "httpupgrade" ]; then
+            HTTPUP_PATH="$WS_PATH"
+            HTTPUP_HOST="$WS_HOST"
+            HTTPUP_USED=true
+        elif [ "$NETWORK" = "kcp" ] || [ "$NETWORK" = "mkcp" ]; then
+            KCP_SEED="$WS_PATH"
+            KCP_USED=true
         fi
 
-        QUERY="$(printf '%s' "$LINK" | cut -s -d'?' -f2)"
+        QUERY="$(printf '%s' "$LINK_NOPATH" | cut -s -d'?' -f2-)"
     fi
 
     case "$NETWORK" in
-        tcp)
+        tcp|raw|"")
             case "$VMESS_HEADER_TYPE" in
                 none|http)
                     RAW_HEADERTYPE="$VMESS_HEADER_TYPE"
@@ -604,7 +633,7 @@ parse() {
                     ;;
             esac
             ;;
-        kcp)
+        kcp|mkcp)
             case "$VMESS_HEADER_TYPE" in
                 srtp|utp|wechat-video|dtls|wireguard)
                     KCP_HEADER_TYPE="$VMESS_HEADER_TYPE"
@@ -944,6 +973,14 @@ parse() {
     done
     unset IFS
 
+    if [ -z "$SECURITY" ]; then
+        SECURITY="none"
+        if [ "$PROTOCOL" = "trojan" ]; then
+            SECURITY="tls"
+            TLS_USED=true
+        fi
+    fi
+
     case "$NETWORK" in
         tcp|"")
             NETWORK="raw"
@@ -1187,8 +1224,8 @@ parse() {
         ({} | putstr("serverName"; $tls_server_name)
             | (if (csv($tls_alpn)|length) > 0 then . + {alpn: csv($tls_alpn)} else . end)
             | putstr("fingerprint"; $tls_fingerprint)
-            | (if (csv($tls_verify_names)|length) > 0 then . + {verifyPeerCertByName: csv($tls_verify_names)} else . end)
-            | (if (csv($tls_pinned_cert)|length) > 0 then . + {pinnedPeerCertSha256: csv($tls_pinned_cert)} else . end)
+            | (if (csv($tls_verify_names)|length) > 0 then . + {verifyPeerCertByName: (csv($tls_verify_names) | join(","))} else . end)
+            | (if (csv($tls_pinned_cert)|length) > 0 then . + {pinnedPeerCertSha256: (csv($tls_pinned_cert) | join(","))} else . end)
             | putbool("disableSystemRoot"; $tls_disable_system_root)
             | putbool("enableSessionResumption"; $tls_session_resume)
             | putstr("minVersion"; $tls_min_version)
@@ -1215,13 +1252,26 @@ parse() {
           | if nonempty($hy2_hop_ports) then
               .udp = ((.udp // []) + [{type:"udphop", settings:{mode:"intervalremote", interval:$hy2_hop_interval, remotePorts:$hy2_hop_ports}}])
             else . end);
+      # Заданные headers заменяют в ядре весь набор по умолчанию, поэтому рядом
+      # с Host перечислены и остальные. Без path и host ядро подставит всё само.
+      def raw_header:
+        {type:$raw_header_type}
+          | if $raw_header_type == "http" and (nonempty($ws_path) or nonempty($ws_host)) then
+              .request = (({} | if (csv($ws_path)|length) > 0 then . + {path:csv($ws_path)} else . end)
+                | if (csv($ws_host)|length) > 0 then . + {headers:{
+                    Host:csv($ws_host),
+                    "User-Agent":["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"],
+                    "Accept-Encoding":["gzip, deflate"],
+                    Connection:["keep-alive"],
+                    Pragma:["no-cache"]}} else . end)
+            else . end;
       def stream_settings:
         ({network:$network, security:$security}
           | if $security == "tls" and (tls_settings | length) > 0 then . + {tlsSettings: tls_settings} else . end
           | if $security == "reality" and (reality_settings | length) > 0 then . + {realitySettings: reality_settings} else . end
           | if (finalmask_settings | length) > 0 then . + {finalmask: finalmask_settings} else . end
           | if $network == "xhttp" then . + {xhttpSettings: ({} | putstr("host"; $xhttp_host) | putstr("path"; $xhttp_path) | putstr("mode"; $xhttp_mode) | if ($xhttp_extra|length) > 0 then . + {extra:$xhttp_extra} else . end)} else . end
-          | if $network == "raw" and nonempty($raw_header_type) then . + {rawSettings:{header:{type:$raw_header_type}}} else . end
+          | if $network == "raw" and nonempty($raw_header_type) then . + {rawSettings:{header:raw_header}} else . end
           | if $network == "ws" then . + {wsSettings: ({} | putstr("path"; $ws_path) | putstr("host"; $ws_host) | if ($ws_headers|length) > 0 then . + {headers:$ws_headers} else . end | putnum("heartbeatPeriod"; $ws_heartbeat))} else . end
           | if $network == "grpc" then . + {grpcSettings: ({} | putstr("serviceName"; $grpc_service_name) | putstr("authority"; $grpc_authority) | putstr("user_agent"; $grpc_user_agent) | putbool("multiMode"; $grpc_multi_mode) | putnum("idle_timeout"; $grpc_idle_timeout) | putnum("health_check_timeout"; $grpc_health_check_timeout) | putbool("permit_without_stream"; $grpc_permit_without_stream) | putnum("initial_windows_size"; $grpc_initial_windows_size))} else . end
           | if $network == "kcp" then . + {kcpSettings: ({} | putnum("mtu"; $kcp_mtu) | putnum("tti"; $kcp_tti) | putnum("uplinkCapacity"; $kcp_uplink) | putnum("downlinkCapacity"; $kcp_downlink) | putbool("congestion"; $kcp_congestion) | putnum("readBufferSize"; $kcp_read_buf) | putnum("writeBufferSize"; $kcp_write_buf))} else . end

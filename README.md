@@ -56,7 +56,7 @@ Xray is started with `/etc/xray/` as a multi-file config directory, so additiona
 
 | ENV | Default | Description |
 |---|---|---|
-| `LINK` | empty | Proxy URL. Supported schemes: `vless`, `vmess`, `trojan`, `ss`, `hy2`/`hysteria2`, `wireguard`/`wg`. |
+| `LINK` | empty | Proxy URL. Supported schemes: `vless`, `vmess`, `trojan`, `ss`, `hy2`/`hysteria2`, `wireguard`/`wg`. When empty, traffic goes out directly; an unrecognized link blocks traffic instead. |
 | `LOG_LEVEL` | `error` | Xray log level. [Docs](https://xtls.github.io/en/config/log.html#logobject). |
 | `LOG_ACCESS` | empty | Access log path. Empty means Xray default. |
 | `LOG_ERROR` | empty | Error log path. Empty means Xray default. |

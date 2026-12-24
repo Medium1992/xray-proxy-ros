@@ -56,7 +56,7 @@ Xray запускается с `/etc/xray/` как директорией multi-
 
 | ENV | По умолчанию | Описание |
 |---|---|---|
-| `LINK` | пусто | Прокси-ссылка. Поддерживаются схемы: `vless`, `vmess`, `trojan`, `ss`, `hy2`/`hysteria2`, `wireguard`/`wg`. |
+| `LINK` | пусто | Прокси-ссылка. Поддерживаются схемы: `vless`, `vmess`, `trojan`, `ss`, `hy2`/`hysteria2`, `wireguard`/`wg`. С пустым значением трафик идёт напрямую, с нераспознанной ссылкой — блокируется. |
 | `LOG_LEVEL` | `error` | Уровень логов Xray. [Docs](https://xtls.github.io/ru/config/log.html#logobject). |
 | `LOG_ACCESS` | пусто | Путь к access log. Пусто значит поведение Xray по умолчанию. |
 | `LOG_ERROR` | пусто | Путь к error log. Пусто значит поведение Xray по умолчанию. |

@@ -173,14 +173,12 @@ json_value() {
         true|false)
             printf '%s' "$v"
             ;;
-        *-*)
-            printf '"%s"' "$v"
+        # Всё, что не число, — строка: диапазон 100-200, домен, IP-адрес.
+        ''|*[!0-9.]*|*.*.*|.*|*.|0[0-9]*)
+            jq -n --arg v "$v" '$v'
             ;;
         *.*)
             printf '%s' "${v%%.*}"
-            ;;
-        ''|*[!0-9]*)
-            printf '"%s"' "$v"
             ;;
         *)
             printf '%s' "$v"
@@ -275,7 +273,9 @@ append_fragment_finalmask() {
     ' 2>/dev/null || true)"
     [ -z "$fragment_settings" ] && return
 
-    FINALMASK_JSON="$(printf '%s' "${FINALMASK_JSON:-{}}" | jq -c --argjson settings "$fragment_settings" '
+    # Не ${VAR:-{}}: первая } закрывает подстановку, вторая дописывается к JSON.
+    [ -n "$FINALMASK_JSON" ] || FINALMASK_JSON='{}'
+    FINALMASK_JSON="$(printf '%s' "$FINALMASK_JSON" | jq -c --argjson settings "$fragment_settings" '
       if type != "object" then {} else . end
       | .tcp = ((.tcp // []) + [{"type":"fragment","settings":$settings}])
     ' 2>/dev/null || printf '{}')"
@@ -406,6 +406,7 @@ parse() {
 
     FINALMASK_JSON=""
     FINALMASK_USED=false
+    FRAGMENT=""
 
     HTTPUP_PATH=""
     HTTPUP_HOST=""
@@ -946,12 +947,14 @@ parse() {
                 REALITY_USED=true
                 ;;
             fragment)
-                DECODED_FRAGMENT="$(urldecode "$val")"
-                append_fragment_finalmask "$DECODED_FRAGMENT"
+                FRAGMENT="$(urldecode "$val")"
                 ;;
         esac
     done
     unset IFS
+
+    # После разбора всех параметров: fm= может стоять и до, и после fragment=.
+    append_fragment_finalmask "$FRAGMENT"
 
     if [ -z "$SECURITY" ]; then
         SECURITY="none"
@@ -1043,6 +1046,9 @@ parse() {
         HY2_PACKET_SIZE="512-1200"
     fi
 
+    case "$PROTOCOL" in
+        vless|trojan) [ -n "$PORT" ] || PORT=443 ;;
+    esac
     PORT="$(int_or_default "$PORT" 0)"
     VLESS_LEVEL="$(int_or_default "$VLESS_LEVEL" 0)"
     VMESS_LEVEL="$(int_or_default "$VMESS_LEVEL" 0)"
@@ -1059,6 +1065,14 @@ parse() {
     WS_HEADERS_JSON="$(json_object_or_empty "$WS_HEADERS")"
     HTTPUP_HEADERS_JSON="$(json_object_or_empty "$HTTPUP_HEADERS")"
     XHTTP_EXTRA_JSON="$(json_value_or_empty_object "$XHTTP_EXTRA")"
+    # Host внутри extra.headers ядро не принимает: его место — поле host.
+    XHTTP_EXTRA_HOST="$(printf '%s' "$XHTTP_EXTRA_JSON" | jq -r '
+      objects | .headers | objects | to_entries | map(select((.key | ascii_downcase) == "host"))[0].value // empty
+    ' 2>/dev/null || true)"
+    if [ -n "$XHTTP_EXTRA_HOST" ]; then
+        [ -n "$XHTTP_HOST" ] || XHTTP_HOST="$XHTTP_EXTRA_HOST"
+        XHTTP_EXTRA_JSON="$(printf '%s' "$XHTTP_EXTRA_JSON" | jq -c '.headers |= with_entries(select((.key | ascii_downcase) != "host"))')"
+    fi
     FINALMASK_JSON="$(json_object_or_empty "$FINALMASK_JSON")"
     TLS_DISABLE_SYSTEM_ROOT="$(bool_or_empty "$TLS_DISABLE_SYSTEM_ROOT")"
     TLS_SESSION_RESUME="$(bool_or_empty "$TLS_SESSION_RESUME")"
@@ -1190,7 +1204,7 @@ parse() {
         elif ($protocol == "wireguard" or $protocol == "wg") then
           ({secretKey:$wg_secret_key,
             address:(if nonempty($wg_address) then csv($wg_address) else [] end),
-            peers:[({publicKey:$wg_public_key, endpoint:($address + ":" + ($port|tostring))}
+            peers:[({publicKey:$wg_public_key, endpoint:((if $address | contains(":") then "[" + $address + "]" else $address end) + ":" + ($port|tostring))}
               | putstr("preSharedKey"; $wg_preshared_key)
               | putnum("keepAlive"; $wg_keepalive)
               | if nonempty($wg_allowed_ips) then . + {allowedIPs:csv($wg_allowed_ips)} else . end)]}
@@ -1266,7 +1280,7 @@ parse() {
 DNS_DIRECT_JSON="$(bool_or_empty "$DNS_DIRECT")"
 [ -z "$DNS_DIRECT_JSON" ] && DNS_DIRECT_JSON=true
 
-LINK="$(printf '%s' "$LINK" | sed 's/&amp;/\&/g')"
+LINK="$(trim "$(printf '%s' "$LINK" | sed 's/&amp;/\&/g')")"
 SCHEME="$(tolower "$(printf '%s' "$LINK" | cut -d':' -f1)")"
 
 case "$SCHEME" in
@@ -1277,8 +1291,12 @@ case "$SCHEME" in
         remove_config_if_exists /etc/xray/25_outbound.json
         ;;
     *)
-        remove_config_if_exists /etc/xray/25_outbound.json
-        echo "Invalid or unsupported link: $SCHEME" >&2
+        # Без этого файла outbound по умолчанию — direct, и опечатка в ссылке
+        # молча пускала бы весь трафик мимо прокси.
+        tmp="$(mktemp /dev/shm/xray-25_outbound.XXXXXX)"
+        jq -n '{outbounds:[{tag:"XrayProxyRoS",protocol:"freedom",settings:{firewall:[{action:"block",delay:0,logLevel:"none"}]}}]}' > "$tmp"
+        install_config_if_changed "$tmp" /etc/xray/25_outbound.json
+        echo "Invalid or unsupported link: $SCHEME. Traffic is blocked until LINK is fixed" >&2
         ;;
 esac
 
